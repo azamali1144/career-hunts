@@ -1,0 +1,69 @@
+import { ExternalLink, Wand2, AlertCircle } from 'lucide-react';
+import { Button, NewBadge, ResumeTag, FitTag, StatusSelect, EmailPill, Empty, cx } from './ui.jsx';
+import { fmtDate, isOverdue } from '../lib/format.js';
+
+export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, loading }) {
+  const allOn = jobs.length > 0 && jobs.every((j) => selected.has(j.id));
+  const toggleAll = () => setSelected(allOn ? new Set() : new Set(jobs.map((j) => j.id)));
+  const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+
+  if (!loading && !jobs.length) return <div className="rounded-lg border border-line bg-card"><Empty>No roles match these filters.</Empty></div>;
+
+  return (
+    <div className="overflow-x-auto rounded-lg border border-line bg-card">
+      <table className="w-full border-collapse text-[14px]">
+        <thead>
+          <tr className="border-b border-line text-left text-[12.5px] text-mut">
+            <th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all rows" className="size-4 accent-[#ff4f00]" /></th>
+            <th className="px-3 py-2.5 font-medium">Role</th>
+            <th className="px-3 py-2.5 font-medium">Resume</th>
+            <th className="px-3 py-2.5 font-medium">Fit</th>
+            <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Stack</th>
+            <th className="hidden px-3 py-2.5 font-medium md:table-cell">Location</th>
+            <th className="px-3 py-2.5 font-medium">Status</th>
+            <th className="px-3 py-2.5 font-medium">Email</th>
+            <th className="px-3 py-2.5"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {jobs.map((j) => (
+            <tr key={j.id} className={cx('border-b border-line last:border-0 align-top hover:bg-sunk/60', j.isNew && 'is-new', !j.isActive && 'opacity-60')}>
+              <td className="px-3 py-3"><input type="checkbox" checked={selected.has(j.id)} onChange={() => toggle(j.id)} aria-label={`Select ${j.title}`} className="size-4 accent-[#ff4f00]" /></td>
+              <td className="max-w-[340px] px-3 py-3">
+                <button onClick={() => onOpen(j)} className="text-left font-medium hover:underline">
+                  {j.title}{j.isNew && <NewBadge />}
+                </button>
+                <div className="text-[13px] font-semibold">{j.company}</div>
+                <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mut">
+                  <span>Ingested {fmtDate(j.ingestedAt)}</span>
+                  {j.followUpDate && (
+                    <span className={cx(isOverdue(j.followUpDate, j.status) && 'font-medium text-orange-600')}>
+                      {isOverdue(j.followUpDate, j.status) && <AlertCircle className="mr-0.5 inline size-3 align-[-1px]" />}Follow up {fmtDate(j.followUpDate)}
+                    </span>
+                  )}
+                  {!j.isActive && <span>No longer listed</span>}
+                </div>
+              </td>
+              <td className="px-3 py-3"><ResumeTag value={j.matchedResume} /></td>
+              <td className="px-3 py-3" title={j.fitReasoning || ''}><FitTag value={j.fitScore} /></td>
+              <td className="hidden max-w-[300px] px-3 py-3 text-[13px] text-mut lg:table-cell">{j.techStack}</td>
+              <td className="hidden px-3 py-3 text-[13px] md:table-cell">{j.location}</td>
+              <td className="px-3 py-3"><StatusSelect value={j.status} onChange={(v) => onPatch(j, { status: v })} /></td>
+              <td className="px-3 py-3"><EmailPill sent={j.emailSent} at={j.emailSentAt} onToggle={(v) => onPatch(j, { emailSent: v })} /></td>
+              <td className="px-3 py-3">
+                <div className="flex items-center justify-end gap-1">
+                  {j.jobUrl && (
+                    <a href={j.jobUrl} target="_blank" rel="noreferrer" className="inline-flex size-8 items-center justify-center rounded-md text-mut hover:bg-sunk hover:text-ink" aria-label="Open job posting" title="Open job posting">
+                      <ExternalLink className="size-4" />
+                    </a>
+                  )}
+                  <Button size="sm" variant="solid" onClick={() => onApply(j)}><Wand2 className="size-3.5" />Apply</Button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

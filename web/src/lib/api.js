@@ -1,0 +1,63 @@
+/** Thin fetch wrapper for the career-hunts API. */
+async function request(method, url, body) {
+  const opts = { method, headers: {} };
+  if (body instanceof FormData) opts.body = body;
+  else if (body !== undefined) {
+    opts.headers['content-type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, opts);
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  return data;
+}
+
+const qs = (params = {}) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue;
+    p.set(k, Array.isArray(v) ? v.join(',') : String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : '';
+};
+
+export const api = {
+  jobs: (params) => request('GET', `/api/jobs${qs(params)}`),
+  kpis: () => request('GET', '/api/jobs/kpis'),
+  job: (id) => request('GET', `/api/jobs/${id}`),
+  exportUrl: (params) => `/api/jobs/export.csv${qs(params)}`,
+  markSeen: (id) => request('PATCH', `/api/jobs/${id}/seen`, { isNew: false }),
+  markAllSeen: () => request('POST', '/api/jobs/seen-all'),
+  bulk: (ids, action, status) => request('POST', '/api/jobs/bulk', { ids, action, status }),
+  updateApplication: (id, patch) => request('PATCH', `/api/jobs/${id}/application`, patch),
+  addJob: (data) => request('POST', '/api/jobs', data),
+
+  studio: (id) => request('GET', `/api/studio/${id}`),
+  tailor: (id, body) => request('POST', `/api/studio/${id}/resume`, body),
+  coverLetter: (id, body) => request('POST', `/api/studio/${id}/cover-letter`, body),
+  saveCoverLetter: (id, text) => request('PUT', `/api/studio/${id}/cover-letter`, { text }),
+  email: (id, body) => request('POST', `/api/studio/${id}/email`, body),
+  saveEmail: (id, body) => request('PUT', `/api/studio/${id}/email`, body),
+  sendEmail: (id) => request('POST', `/api/studio/${id}/email/send`),
+  fileUrl: (id, name) => `/api/studio/${id}/files/${name}`,
+
+  companies: (params) => request('GET', `/api/companies${qs(params)}`),
+  companyStats: () => request('GET', '/api/companies/stats'),
+  addCompany: (data) => request('POST', '/api/companies', data),
+  updateCompany: (id, data) => request('PATCH', `/api/companies/${id}`, data),
+  scrapeCompany: (id) => request('POST', `/api/companies/${id}/scrape`),
+
+  scrapeRun: () => request('POST', '/api/scrape/run', {}),
+  scrapeStatus: () => request('GET', '/api/scrape/status'),
+  scrapeLogs: () => request('GET', '/api/scrape/logs'),
+  schedule: (body) => request('PUT', '/api/scrape/schedule', body),
+
+  settings: () => request('GET', '/api/settings'),
+  uploadResume: (kind, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request('POST', `/api/resumes/${kind}`, fd);
+  },
+};

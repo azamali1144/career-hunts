@@ -1,0 +1,82 @@
+import { useCallback, useEffect, useState } from 'react';
+import { TopBar } from './components/TopBar.jsx';
+import { FeedView } from './components/FeedView.jsx';
+import { TrackerView } from './components/TrackerView.jsx';
+import { CompaniesView } from './components/CompaniesView.jsx';
+import { ApplyStudio } from './components/ApplyStudio.jsx';
+import { JobDetail } from './components/JobDetail.jsx';
+import { SyncDrawer } from './components/SyncDrawer.jsx';
+import { SettingsDrawer } from './components/SettingsDrawer.jsx';
+import { ToastProvider, useToast } from './lib/useToast.jsx';
+import { useScrape } from './lib/useScrape.js';
+import { api } from './lib/api.js';
+
+function useTheme() {
+  const [theme, setTheme] = useState(() => localStorage.getItem('ch-theme') || 'system');
+  useEffect(() => {
+    if (theme === 'system') { delete document.documentElement.dataset.theme; localStorage.removeItem('ch-theme'); }
+    else { document.documentElement.dataset.theme = theme; localStorage.setItem('ch-theme', theme); }
+  }, [theme]);
+  return [theme, setTheme];
+}
+
+const viewFromHash = () => (['feed', 'tracker', 'companies'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'feed');
+
+function Shell() {
+  const [view, setViewState] = useState(viewFromHash);
+  const [theme, setTheme] = useTheme();
+  const [reloadKey, setReloadKey] = useState(0);
+  const [applyId, setApplyId] = useState(null);
+  const [detailId, setDetailId] = useState(null);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [health, setHealth] = useState({ smtp: false });
+  const [companyCount, setCompanyCount] = useState(null);
+  const [feedPreset, setFeedPreset] = useState(null);
+  const toast = useToast();
+
+  const bump = useCallback(() => setReloadKey((k) => k + 1), []);
+  const setView = (v) => { setViewState(v); history.replaceState(null, '', `#${v}`); };
+  useEffect(() => { const f = () => setViewState(viewFromHash()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
+  useEffect(() => { fetch('/api/health').then((r) => r.json()).then(setHealth).catch(() => {}); api.companyStats().then((s) => setCompanyCount(s.total)).catch(() => {}); }, []);
+
+  const { state: scrape, events } = useScrape((e) => {
+    toast(`Sync finished: ${e.newJobs} new role(s), ${e.errors} error(s)`);
+    bump();
+  });
+
+  const startSync = async () => {
+    setSyncOpen(true);
+    if (scrape?.running) return;
+    try { await api.scrapeRun(); } catch (e) { toast(e.message, 'error'); }
+  };
+
+  return (
+    <div className="min-h-full">
+      <TopBar
+        view={view}
+        setView={setView}
+        onSync={startSync}
+        syncing={Boolean(scrape?.running)}
+        progress={scrape?.running ? `${scrape.done}/${scrape.total}` : ''}
+        onSettings={() => setSettingsOpen(true)}
+        theme={theme}
+        setTheme={setTheme}
+        companyCount={companyCount}
+      />
+      <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6">
+        {view === 'feed' && <FeedView preset={feedPreset} reloadKey={reloadKey} onApply={(j) => setApplyId(j.id)} onOpen={(j) => setDetailId(j.id)} bump={bump} />}
+        {view === 'tracker' && <TrackerView reloadKey={reloadKey} onOpen={(j) => setDetailId(j.id)} />}
+        {view === 'companies' && <CompaniesView reloadKey={reloadKey} syncing={Boolean(scrape?.running)} onFilterJobs={(c) => { setFeedPreset({ q: c.name, t: Date.now() }); setView('feed'); }} />}
+      </main>
+      <ApplyStudio jobId={applyId} onClose={() => setApplyId(null)} onChanged={bump} smtp={health.smtp} />
+      <JobDetail jobId={detailId} onClose={() => setDetailId(null)} onApply={(j) => { setDetailId(null); setApplyId(j.id); }} onChanged={bump} />
+      <SyncDrawer open={syncOpen} onClose={() => setSyncOpen(false)} state={scrape} events={events} onStart={startSync} />
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
+  );
+}
+
+export default function App() {
+  return <ToastProvider><Shell /></ToastProvider>;
+}

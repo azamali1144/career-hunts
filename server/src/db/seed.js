@@ -6,7 +6,7 @@ import { parseMatchingJobsHtml, parseCompaniesXlsx, findImportFiles } from './im
 import { normalizeCompanyName, normalizeUrl, hostOf, detectWorkMode } from '../services/normalize.js';
 import { upsertJob } from '../services/jobs.js';
 
-const RESUME_LABEL = { AI: 'AI/ML resume', SDE: 'Senior SDE resume', Both: 'both resumes' };
+const RESUME_LABEL = { AI: 'the AI/ML resume', SDE: 'the Senior SDE resume', Both: 'both resumes' };
 
 /** Builds an index so report rows (cleaned names) can be matched to sheet rows. */
 function companyIndex() {
@@ -114,7 +114,7 @@ export async function seed({ markNew = false, log = console.log } = {}) {
       db.update(companies).set(patch).where(eq(companies.id, c.id)).run();
 
       const reasoning = [
-        `Matched to the ${RESUME_LABEL[j.m] || j.m} on ${j.stack}.`,
+        `Matched to ${RESUME_LABEL[j.m] || j.m} on ${j.stack}.`,
         j.note ? `Caveat: ${j.note}.` : null,
       ].filter(Boolean).join(' ');
       const { created } = upsertJob({

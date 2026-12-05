@@ -6,6 +6,9 @@ import { scrapeRouter } from './routes/scrape.js';
 import { studioRouter } from './routes/studio.js';
 import { resumesRouter } from './routes/resumes.js';
 import { smtpEnabled } from './services/mailer.js';
+import { jobsRouter } from './routes/jobs.js';
+import { companiesRouter } from './routes/companies.js';
+import { settingsRouter } from './routes/settings.js';
 
 export function createApp() {
   const app = express();
@@ -15,6 +18,9 @@ export function createApp() {
   app.use('/api/scrape', scrapeRouter);
   app.use('/api/studio', studioRouter);
   app.use('/api/resumes', resumesRouter);
+  app.use('/api/jobs', jobsRouter);
+  app.use('/api/companies', companiesRouter);
+  app.use('/api/settings', settingsRouter);
 
   // Production: serve the built SPA.
   if (fs.existsSync(config.webDist)) {

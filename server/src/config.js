@@ -33,6 +33,8 @@ export const config = {
     email: process.env.APPLICANT_EMAIL || '',
     phone: process.env.APPLICANT_PHONE || '',
     linkedin: process.env.APPLICANT_LINKEDIN || '',
+    address: process.env.APPLICANT_ADDRESS || '',
+    company: process.env.APPLICANT_COMPANY || '',
   },
   smtp: {
     host: process.env.SMTP_HOST || '',

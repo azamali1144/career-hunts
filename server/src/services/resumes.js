@@ -7,6 +7,8 @@ import { config } from '../config.js';
 import { extractPdfLines } from './resumeText.js';
 
 export const RESUME_KINDS = { AI: 'ai.pdf', SDE: 'sde.pdf' };
+/** Bump when extractPdfLines output changes so stored resumes are re-read. */
+export const PARSE_VERSION = 2;
 export const RESUME_LABEL = { AI: 'AI/ML resume', SDE: 'Senior SDE resume' };
 
 /** Store a base resume PDF (copied into data/resumes) and cache its extracted lines. */
@@ -16,7 +18,7 @@ export async function saveResume(kind, sourcePath, originalName) {
   if (path.resolve(sourcePath) !== path.resolve(target)) fs.copyFileSync(sourcePath, target);
   const lines = await extractPdfLines(target);
   const rawText = lines.map((l) => l.text).join('\n');
-  const row = { kind, fileName: originalName || path.basename(sourcePath), filePath: target, rawText, parsedJson: JSON.stringify({ lines }) };
+  const row = { kind, fileName: originalName || path.basename(sourcePath), filePath: target, rawText, parsedJson: JSON.stringify({ v: PARSE_VERSION, lines }) };
   db.insert(resumes).values(row).onConflictDoUpdate({ target: resumes.kind, set: { ...row, uploadedAt: new Date().toISOString() } }).run();
   return getResume(kind);
 }
@@ -38,7 +40,7 @@ export async function syncResumesFromDisk() {
     if (!fs.existsSync(p)) continue;
     const row = getResume(kind);
     const mtime = fs.statSync(p).mtime.toISOString();
-    if (!row || row.uploadedAt < mtime) await saveResume(kind, p, row?.fileName || file);
+    if (!row || row.uploadedAt < mtime || row.parsed.v !== PARSE_VERSION) await saveResume(kind, p, row?.fileName || file);
   }
 }
 

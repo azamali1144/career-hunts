@@ -243,6 +243,23 @@ function parseExperience(lines, baseX) {
   return entries.filter((e) => e.org || e.role || e.blocks.length);
 }
 
+/** Most used font family of the body text, e.g. "Inter" or "DejaVuSerif". */
+function bodyFont(lines) {
+  const count = new Map();
+  for (const l of lines) {
+    const fam = String(l.font || '').split(/[-,]/)[0];
+    if (fam) count.set(fam, (count.get(fam) || 0) + l.text.length);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+}
+
+/** Phrases the base resume sets in bold inside normal text ("10+ years", "LangGraph"). */
+function emphasisPhrases(lines) {
+  const seen = new Set();
+  for (const l of lines) for (const r of l.boldRuns || []) if (r.length <= 80) seen.add(r);
+  return [...seen].sort((a, b) => b.length - a.length);
+}
+
 export function parseResume(lines) {
   const clean = lines.filter((l) => !PAGE_FOOTER.test(l.text.trim()));
   const sizes = clean.map((l) => l.size).sort((a, b) => a - b);
@@ -311,5 +328,9 @@ export function parseResume(lines) {
     idx = end;
   }
 
-  return { name, headlines, contact, sections, layout: { align: nameLine.x > baseX + 80 ? 'center' : 'left' } };
+  return {
+    name, headlines, contact, sections,
+    layout: { align: nameLine.x > baseX + 80 ? 'center' : 'left', font: bodyFont(clean) },
+    emphasis: emphasisPhrases(clean),
+  };
 }

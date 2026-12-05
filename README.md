@@ -37,8 +37,8 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 - Row checkboxes for bulk *Mark seen*, *Mark applied* and *Export CSV*.
 
 **Apply studio** (slide-over with three tabs)
-1. **ATS Resume**: pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you edit the summary, and downloads it as `Resume.pdf` / `Resume.docx` (kept on disk per job under `data/generated/<jobId>/`).
-2. **Cover Letter**: 2–3 real achievements from the resume tied to the job's stack. Editable inline, PDF download as `Cover letter.pdf`, copy text.
+1. **ATS Resume**: keeps the look of the base resume it came from (the sans-serif AI/ML layout with bold keywords, or the serif Senior SDE layout with navy small caps, shaded section bars and page headers; fonts, colours and bold phrases are read from the base PDF). It pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you edit the summary, and downloads it as `Resume.pdf` / `Resume.docx` (kept on disk per job under `data/generated/<jobId>/`).
+2. **Cover Letter**: a formal one-page letter with a centered name, address and phone/email header, the recipient block (Hiring Manager, company, company address) in blue, an opening, a paragraph on your current role and matching experience, three real achievements from the resume as bullets, a closing and sign-off. No date. Set your address and current company in Settings → Cover letter details (or `APPLICANT_ADDRESS` / `APPLICANT_COMPANY` in `.env`); they stay in your local database. Editable inline (lines starting with `•` become bullets), PDF download as `Cover letter.pdf`, copy text.
 3. **Outreach Email**: recipient from the company's HR email (preferred) or primary email, with an *Unverified* badge when the address was not seen on the company's site. Plain-English body under 110 words in 3 short paragraphs, with a live word count and banned-word check (no "delve", "thrilled", "leverage", ...). Copy, open in your mail app (`mailto:`), or send through SMTP with both PDFs attached.
 
 **Application Tracker**
@@ -198,6 +198,7 @@ Restart the server after changing `.env`.
 | `ANTHROPIC_API_KEY` | empty | Enables Claude. Empty = local engine |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model id |
 | `APPLICANT_NAME` / `_EMAIL` / `_PHONE` / `_LINKEDIN` | empty | Overrides for generated documents (otherwise taken from the resume header) |
+| `APPLICANT_ADDRESS` / `APPLICANT_COMPANY` | empty | Defaults for the cover letter header address and current employer; Settings → Cover letter details overrides them |
 | `SMTP_HOST` / `_PORT` / `_SECURE` / `_USER` / `_PASS` / `_FROM` | empty | Direct email sending |
 
 `.env` is git-ignored. Never commit API keys or SMTP passwords.

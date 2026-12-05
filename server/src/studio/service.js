@@ -14,6 +14,7 @@ import { generateEmail, lintEmail } from './email.js';
 import { renderResumePdf, renderResumeDocx, renderCoverLetterPdf } from './render.js';
 import { safeFilePart, titleCase, shortCompany } from './text.js';
 import { httpError } from '../routes/util.js';
+import { getProfile } from '../services/profile.js';
 
 const AI_TITLE = /\b(ai|ml|machine learning|llm|genai|generative|nlp|data scien|deep learning|agentic|prompt)\b/i;
 
@@ -84,7 +85,7 @@ export async function coverLetterForJob(jobId, { kind } = {}) {
   const app = ensureApplication(jobId);
   const useKind = kind || app.baseResume || defaultResumeKind(job);
   const { base } = loadBase(useKind);
-  const res = await generateCoverLetter(base, job, applicantName(base));
+  const res = await generateCoverLetter(base, job, applicantName(base), getProfile());
   const saved = await saveCoverLetter(jobId, res.text, { quiet: true });
   logActivity({ jobId, applicationId: app.id, type: 'cover_letter', message: 'Generated cover letter', meta: { engine: res.engine } });
   return { ...saved, engine: res.engine, engineError: res.engineError };
@@ -96,10 +97,27 @@ export async function saveCoverLetter(jobId, text, { quiet = false } = {}) {
   const { base } = loadBase(app.baseResume || defaultResumeKind(job));
   const name = applicantName(base);
   const file = path.join(jobDir(jobId), `${lastName(name)}_Cover_Letter_${safeFilePart(job.companyName)}.pdf`);
-  await renderCoverLetterPdf({ name, contact: base.contact, text }, file);
+  await renderCoverLetterPdf({ ...letterHeader(base, job), name, text }, file);
   const updated = updateApp(app.id, { coverLetterText: text, coverLetterPath: file });
   if (!quiet) logActivity({ jobId, applicationId: app.id, type: 'cover_letter', message: 'Edited cover letter' });
   return { application: updated, text };
+}
+
+const PHONE = /\(?\+?\d[\d\s()-]{7,}\d/;
+const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
+
+/** Sender and recipient lines for the cover letter page. */
+export function letterHeader(base, job) {
+  const profile = getProfile();
+  const contact = (base.contact || []).join(' | ');
+  const c = job.company || {};
+  return {
+    address: profile.address,
+    phone: profile.phone || config.applicant.phone || contact.match(PHONE)?.[0]?.trim() || '',
+    email: (profile.email || config.applicant.email || contact.match(EMAIL)?.[0] || '').toLowerCase(),
+    recipient: ['Hiring Manager', job.companyName, c.address].filter(Boolean),
+    highlight: [job.title, job.companyName],
+  };
 }
 
 export function recipientFor(job) {

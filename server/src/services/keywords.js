@@ -164,3 +164,7 @@ export function literalSpelling(skillName, text = '') {
 }
 
 export const skillDomain = (name) => SKILLS.find((s) => s.name === name)?.domain || 'sde';
+
+const PRACTICES = new Set(['Team Leadership', 'Agile', 'Testing', 'Security', 'SaaS', 'System Design', 'Database Optimization']);
+/** Tech skills first, soft/practice skills last (reads better in "mostly with X, Y and Z"). */
+export const techFirst = (skills) => [...skills].sort((a, b) => Number(PRACTICES.has(a)) - Number(PRACTICES.has(b)));

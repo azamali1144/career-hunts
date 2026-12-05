@@ -3,13 +3,18 @@ import path from 'node:path';
 import express from 'express';
 import { config } from './config.js';
 import { scrapeRouter } from './routes/scrape.js';
+import { studioRouter } from './routes/studio.js';
+import { resumesRouter } from './routes/resumes.js';
+import { smtpEnabled } from './services/mailer.js';
 
 export function createApp() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true, ai: Boolean(config.ai.apiKey), smtp: Boolean(config.smtp.host) }));
+  app.get('/api/health', (_req, res) => res.json({ ok: true, ai: Boolean(config.ai.apiKey), smtp: smtpEnabled() }));
   app.use('/api/scrape', scrapeRouter);
+  app.use('/api/studio', studioRouter);
+  app.use('/api/resumes', resumesRouter);
 
   // Production: serve the built SPA.
   if (fs.existsSync(config.webDist)) {

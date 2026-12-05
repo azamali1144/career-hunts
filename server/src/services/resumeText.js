@@ -34,10 +34,15 @@ export async function extractPdfLines(filePath) {
       const items = rows.get(y).sort((a, b) => a.x - b.x);
       let text = '';
       let lastEnd = null;
+      const parts = [];
       for (const it of items) {
-        if (lastEnd != null && it.x - lastEnd > 1.5 && !text.endsWith(' ') && !it.str.startsWith(' ')) {
-          text += it.x - lastEnd > 30 ? '    ' : ' ';
+        const gap = lastEnd == null ? Infinity : it.x - lastEnd;
+        if (lastEnd != null && gap > 1.5 && !text.endsWith(' ') && !it.str.startsWith(' ')) {
+          text += gap > 30 ? '    ' : ' ';
         }
+        // Runs separated by a visible gap become separate cells (used for 2-column skill tables).
+        if (!parts.length || gap > 6) parts.push({ x: Math.round(it.x), text: it.str });
+        else parts[parts.length - 1].text += (gap > 1.5 && !it.str.startsWith(' ') ? ' ' : '') + it.str;
         text += it.str;
         lastEnd = it.x + (it.width || 0);
       }
@@ -51,6 +56,7 @@ export async function extractPdfLines(filePath) {
         text,
         size: Math.round(main.size * 10) / 10,
         bold: /bold|semibold|black|heavy/i.test(`${main.font} ${main.fontName}`),
+        parts: parts.map((c) => ({ x: c.x, text: c.text.trim() })).filter((c) => c.text),
       });
     }
     page.cleanup();

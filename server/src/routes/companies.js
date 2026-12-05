@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import multer from 'multer';
+import { parseCompanyFile } from '../db/importers.js';
+import { importCompanies } from '../services/companyImport.js';
 import { eq } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
 import { companies } from '../db/schema.js';
@@ -9,6 +12,25 @@ import { toInt, httpError } from './util.js';
 import { cleanPlace } from '../services/locations.js';
 
 export const companiesRouter = Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+
+/**
+ * Import a company list (.csv or .xlsx) for one place. Form fields: file, country, city, area,
+ * dryRun=1 to preview. Companies already listed (same website or name) are not added twice.
+ */
+companiesRouter.post('/import', upload.single('file'), async (req, res) => {
+  if (!req.file) throw httpError(400, 'Choose a .csv or .xlsx file');
+  let rows;
+  try {
+    rows = await parseCompanyFile(req.file.buffer, req.file.originalname);
+  } catch (e) {
+    throw httpError(400, `Could not read ${req.file.originalname}: ${e.message}`);
+  }
+  if (!rows.length) throw httpError(400, 'No company rows found. The first row must be a header with a name column (e.g. "Business Name").');
+  const { country, city, area } = req.body || {};
+  const dryRun = /^(1|true)$/.test(String(req.body?.dryRun || ''));
+  res.json(await importCompanies(rows, { country, city, area, dryRun, source: `import: ${req.file.originalname}` }));
+});
 
 companiesRouter.get('/', async (req, res) => res.json(await queryCompanies(req.query)));
 

@@ -83,3 +83,39 @@ test('re-check removes duplicates already in the database and keeps the one you 
   const left = (await m.q(`SELECT id FROM jobs WHERE company_id = 3 AND title LIKE 'Senior So%'`)).map((r) => r.id);
   assert.deepEqual(left, [ids[1]]);
 });
+
+test('company import adds new places once and skips companies already listed', { skip }, async () => {
+  const { parseCsv, mapCompanyRows } = await import('../src/db/importers.js');
+  const { importCompanies } = await import('../src/services/companyImport.js');
+  const { locationTree } = await import('../src/services/locations.js');
+  const csv = [
+    'Business Name,Category,Address,Website',
+    '"Acme Labs, Islamabad",Software company,"Plot 1, F-7 Markaz, Islamabad",https://www.acme.example/about',
+    'Blue Soft,Software company,"Jinnah Avenue, Blue Area, Islamabad",https://bluesoft.example',
+    'Blue Soft Pvt Ltd,Software company,"Jinnah Avenue, Blue Area, Islamabad",https://bluesoft.example/',
+    'Sector Apps,IT services,"Street 4, I-8/4, Islamabad",https://sectorapps.example',
+    'Marble House,Marble supplier,"G-9 Markaz, Islamabad",',
+    'Other Co,Software company,,https://other.example',
+  ].join('\n');
+  const [header, ...data] = parseCsv(csv);
+  const rows = mapCompanyRows(header, data);
+  const preview = await importCompanies(rows, { city: 'Islamabad', dryRun: true });
+  assert.equal(preview.added, 3);
+  assert.equal(preview.alreadyListed, 3); // Acme (website), Blue Soft twice in the file, Other Co
+  assert.equal(await (await m.q1('SELECT COUNT(*)::int n FROM companies')).n, 3, 'dry run writes nothing');
+
+  const done = await importCompanies(rows, { city: 'Islamabad' });
+  assert.equal(done.added, 3);
+  const added = await m.q('SELECT name, country, city, area, relevance FROM companies WHERE id > 3 ORDER BY name');
+  assert.deepEqual(added.map((c) => [c.name, c.city, c.area, c.relevance]), [
+    ['Blue Soft', 'Islamabad', 'Blue Area', 'IT'],
+    ['Marble House', 'Islamabad', 'G-9', 'Non-IT'],
+    ['Sector Apps', 'Islamabad', 'I-8', 'IT'],
+  ]);
+  const again = await importCompanies(rows, { city: 'Islamabad' });
+  assert.equal(again.added, 0, 'a second import adds nothing');
+
+  const tree = await locationTree();
+  const isb = tree.countries.find((c) => c.country === 'Pakistan').cities.find((c) => c.city === 'Islamabad');
+  assert.deepEqual(isb.areas.map((a) => a.area).sort(), ['Blue Area', 'G-9', 'I-8']);
+});

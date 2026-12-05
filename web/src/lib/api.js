@@ -51,6 +51,12 @@ export const api = {
   addCompany: (data) => request('POST', '/api/companies', data),
   updateCompany: (id, data) => request('PATCH', `/api/companies/${id}`, data),
   scrapeCompany: (id) => request('POST', `/api/companies/${id}/scrape`),
+  importCompanies: (file, fields) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    for (const [k, v] of Object.entries(fields)) if (v) fd.append(k, v);
+    return request('POST', '/api/companies/import', fd);
+  },
 
   scrapeRun: (body = {}) => request('POST', '/api/scrape/run', body),
   scrapeStatus: () => request('GET', '/api/scrape/status'),

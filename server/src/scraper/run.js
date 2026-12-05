@@ -5,6 +5,7 @@ import { db, one, nowIso } from '../db/client.js';
 import { companies, jobs, scrapeLogs } from '../db/schema.js';
 import { config } from '../config.js';
 import { collectPostings } from './adapters/index.js';
+import { findCareersPage } from './discover.js';
 import { jitter, closeBrowser } from './fetcher.js';
 import { upsertJob } from '../services/jobs.js';
 import { findDuplicate } from '../services/dedupe.js';
@@ -38,7 +39,33 @@ function emit(event) {
 
 export const publicState = () => ({ ...scrapeState, log: scrapeState.log.slice(0, 60) });
 
+// A company without a careers page gets its website checked again after this many days.
+const RECHECK_DAYS = 14;
+
+/** Look for a careers page on the website of a company that has none yet. */
+async function discoverCareers(company) {
+  const found = await findCareersPage(company.website);
+  const patch = { careersCheckedAt: nowIso(), updatedAt: nowIso() };
+  if (found.url) {
+    Object.assign(patch, { careersUrl: found.url, statusNote: `Careers page found on the website (${found.how})` });
+  } else {
+    Object.assign(patch, {
+      lastScrapedAt: nowIso(),
+      httpStatus: found.status ?? null,
+      scrapeStatus: found.error ? 'error' : null,
+      statusNote: found.error ? `Website unreachable: ${found.error}` : 'No careers page found on the website',
+    });
+  }
+  await db.update(companies).set(patch).where(eq(companies.id, company.id));
+  return found;
+}
+
 async function scrapeCompany(company) {
+  if (!company.careersUrl) {
+    const found = await discoverCareers(company);
+    if (!found.url) return { companyId: company.id, name: company.name, ats: null, found: 0, newJobs: [], matched: 0, skipped: 0, error: null, discovered: false };
+    company = { ...company, careersUrl: found.url };
+  }
   const result = await collectPostings(company.careersUrl);
   const summary = { companyId: company.id, name: company.name, ats: result.ats, status: result.status, found: result.postings.length, newJobs: [], matched: 0, skipped: 0, error: result.error || null };
   const seenIds = [];
@@ -119,15 +146,22 @@ function locationWhere(location = {}) {
 export async function runScrape({ trigger = 'manual', companyIds = null, location = null } = {}) {
   if (scrapeState.running) return { alreadyRunning: true, state: publicState() };
 
+  // Companies with a careers page, plus (every RECHECK_DAYS) those with only a website, so freshly
+  // imported lists get their careers pages found.
+  const due = sql`(${companies.careersCheckedAt} IS NULL OR ${companies.careersCheckedAt} < now() - make_interval(days => ${RECHECK_DAYS}))`;
   const where = companyIds?.length
     ? inArray(companies.id, companyIds)
-    : and(isNotNull(companies.careersUrl), or(isNull(companies.relevance), ne(companies.relevance, 'Non-IT')), locationWhere(location));
+    : and(
+      or(isNotNull(companies.careersUrl), and(isNotNull(companies.website), due)),
+      or(isNull(companies.relevance), ne(companies.relevance, 'Non-IT')),
+      locationWhere(location),
+    );
   // Claim the run before the first await so two clicks can't start two syncs.
   scrapeState.running = true;
   let targets;
   let log;
   try {
-    targets = (await db.select().from(companies).where(where)).filter((c) => c.careersUrl);
+    targets = (await db.select().from(companies).where(where)).filter((c) => c.careersUrl || c.website);
     log = await one(db.insert(scrapeLogs).values({ trigger }).returning());
   } catch (err) {
     scrapeState.running = false;

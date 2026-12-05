@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, RefreshCw, ExternalLink, Lock, LockOpen, Search, ShieldCheck, AlertTriangle, MapPin } from 'lucide-react';
+import { Plus, Upload, Pencil, RefreshCw, ExternalLink, Lock, LockOpen, Search, ShieldCheck, AlertTriangle, MapPin } from 'lucide-react';
 import { PlaceStrip } from './LocationPicker.jsx';
+import { ImportCompanies } from './ImportCompanies.jsx';
 import { groupRows } from './JobTable.jsx';
 import { NONE, locParams, locLabel, groupKey } from '../lib/location.js';
 import { api } from '../lib/api.js';
@@ -64,6 +65,7 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
   const [status, setStatus] = useState('');
   const [careersOnly, setCareersOnly] = useState(true);
   const [edit, setEdit] = useState(null);
+  const [importing, setImporting] = useState(false);
   const [error, setError] = useState(null);
   const toast = useToast();
   const where = locParams(loc);
@@ -93,6 +95,7 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
           {FILTERS.map((x) => <button key={x.value} onClick={() => setStatus(x.value)} aria-pressed={status === x.value} className={cx('h-9 px-3 text-[13.5px]', status === x.value ? 'bg-ink text-bg' : 'hover:bg-sunk')}>{x.label}</button>)}
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={careersOnly} onChange={(e) => setCareersOnly(e.target.checked)} className="size-4 accent-[#ff4f00]" />With careers page</label>
+        <Button onClick={() => setImporting(true)}><Upload className="size-4" />Import list</Button>
         <Button variant="solid" onClick={() => setEdit({})}><Plus className="size-4" />Add company</Button>
       </div>
       <ErrorNote error={error} />
@@ -125,7 +128,7 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
                       </div>
                     </td>
                     <td className="max-w-[280px] px-3 py-3">
-                      {st ? <Pill className={st.cls}>{st.label}</Pill> : <Pill className="border-dashed border-line text-mut">Not checked</Pill>}
+                      {st ? <Pill className={st.cls}>{st.label}</Pill> : <Pill className="border-dashed border-line text-mut" title={c.relevance === 'Non-IT' ? 'Category looks non-IT, so syncs skip it' : undefined}>{c.relevance === 'Non-IT' ? 'Non-IT, skipped' : c.lastScrapedAt ? 'No careers page' : 'Not checked'}</Pill>}
                       {c.jobCount > 0 && <button onClick={() => onFilterJobs(c)} className="ml-2 text-[12.5px] underline">{c.jobCount} role{c.jobCount > 1 ? 's' : ''}{c.newCount ? ` (${c.newCount} new)` : ''}</button>}
                       {c.statusNote && <div className="mt-1 text-[12.5px] text-mut">{c.statusNote}</div>}
                     </td>
@@ -151,7 +154,7 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
                     <td className="px-3 py-3">
                       <div className="flex justify-end gap-1">
                         <Button size="icon" variant="ghost" onClick={() => setEdit(c)} aria-label={`Edit ${c.name}`}><Pencil className="size-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => scrape(c)} disabled={!c.careersUrl || syncing} aria-label={`Sync ${c.name} now`} title="Sync this careers page now"><RefreshCw className="size-4" /></Button>
+                        <Button size="icon" variant="ghost" onClick={() => scrape(c)} disabled={!(c.careersUrl || c.website) || syncing} aria-label={`Sync ${c.name} now`} title={c.careersUrl ? 'Sync this careers page now' : 'Look for a careers page on the website now'}><RefreshCw className="size-4" /></Button>
                       </div>
                     </td>
                   </tr>
@@ -163,6 +166,19 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
           </table>
         )}
       </div>
+      {importing && (
+        <ImportCompanies
+          loc={loc}
+          onClose={() => setImporting(false)}
+          onDone={(r) => {
+            toast(`Imported ${r.added} compan${r.added === 1 ? 'y' : 'ies'}`);
+            // Show what was just added: its city, all companies (most have no careers page yet).
+            if (r.added && r.location.city) setLoc({ country: r.location.country, city: r.location.city, ...(r.location.area ? { area: r.location.area } : {}) });
+            setCareersOnly(false);
+            bump?.();
+          }}
+        />
+      )}
       {edit && <CompanyForm company={edit} loc={loc} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); toast('Saved'); load(); bump?.(); }} />}
     </div>
   );

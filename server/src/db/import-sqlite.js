@@ -53,9 +53,9 @@ try {
   const companies = all('SELECT * FROM companies');
   for (const c of companies) {
     await client.query(`INSERT INTO companies (id, name, name_key, website, careers_url, primary_email, email_verified, hr_email, category, address, phone,
-      relevance, website_status, last_scraped_at, scrape_status, status_note, http_status, ssl_ok, ats_type, source, created_at, updated_at, country, city, area)
+      relevance, website_status, last_scraped_at, scrape_status, status_note, http_status, ssl_ok, ats_type, source, created_at, updated_at, country, city, area, careers_checked_at)
       OVERRIDING SYSTEM VALUE VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,COALESCE($21::timestamptz, now()),COALESCE($22::timestamptz, now()),
-      'Pakistan','Islamabad','Gulberg')`, // the SQLite version only ever held the Gulberg list
+      'Pakistan','Islamabad','Gulberg', CASE WHEN $5::text IS NULL THEN now() END)`, // the SQLite version only ever held the Gulberg list
     [c.id, c.name, normalizeCompanyName(c.name), c.website, c.careers_url, c.primary_email, bool(c.email_verified), c.hr_email, c.category, c.address, c.phone,
       c.relevance, c.website_status, c.last_scraped_at, c.scrape_status, c.status_note, c.http_status, c.ssl_ok == null ? null : bool(c.ssl_ok), c.ats_type, c.source || 'sheet', c.created_at, c.updated_at]);
     stats.companies += 1;

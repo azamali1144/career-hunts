@@ -93,6 +93,8 @@ export async function seed({ markNew = false, log = console.log } = {}) {
         websiteStatus: r.websiteStatus,
         statusNote: r.careersNote || null,
         ...SEED_LOCATION, // the bundled sheet and report cover Gulberg, Islamabad
+        // The sheet's careers column was researched by hand; don't search those websites again right away.
+        careersCheckedAt: r.careersUrl ? null : nowIso(),
       }, 'sheet');
     }
 

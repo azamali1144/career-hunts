@@ -41,6 +41,8 @@ export const companies = pgTable('companies', {
   relevance: text('relevance'), // IT / Non-IT / Unclear (from the sheet)
   websiteStatus: text('website_status'),
   lastScrapedAt: ts('last_scraped_at'),
+  // Last time a sync looked for a careers page on the website (companies imported without one).
+  careersCheckedAt: ts('careers_checked_at'),
   scrapeStatus: text('scrape_status', { enum: ['active', 'no_roles', 'error'] }),
   statusNote: text('status_note'),
   httpStatus: integer('http_status'),

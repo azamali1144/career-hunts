@@ -13,7 +13,7 @@ import { normalizeCompanyName, titleKey, canonicalUrl, hostOf } from './normaliz
  */
 
 // Hosts shared by many companies (job boards, ATS, forms): never treat them as "same company".
-const SHARED_HOSTS = /(^|\.)(workable\.com|lever\.co|greenhouse\.io|jazzhr\.com|applytojob\.com|pinpointhq\.com|bamboohr\.com|zohorecruit\.com|recruitee\.com|smartrecruiters\.com|breezy\.hr|linkedin\.com|indeed\.com|rozee\.pk|google\.com|forms\.gle|facebook\.com|azurewebsites\.net|github\.io|wixsite\.com|blogspot\.com)$/i;
+export const SHARED_HOSTS = /(^|\.)(workable\.com|lever\.co|greenhouse\.io|jazzhr\.com|applytojob\.com|pinpointhq\.com|bamboohr\.com|zohorecruit\.com|recruitee\.com|smartrecruiters\.com|breezy\.hr|linkedin\.com|indeed\.com|rozee\.pk|google\.com|forms\.gle|facebook\.com|azurewebsites\.net|github\.io|wixsite\.com|blogspot\.com|instagram\.com|linktr\.ee|business\.site|twitter\.com|x\.com|youtube\.com)$/i;
 
 function levenshtein(a, b) {
   if (a === b) return 0;

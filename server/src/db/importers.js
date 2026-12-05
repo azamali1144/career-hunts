@@ -30,37 +30,52 @@ const cellText = (v) => {
   return s || null;
 };
 
-/** Read the company sheet (first worksheet). Header names are matched loosely. */
-export async function parseCompaniesXlsx(file) {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.readFile(file);
-  const ws = wb.worksheets[0];
-  const header = [];
-  ws.getRow(1).eachCell({ includeEmpty: true }, (cell, col) => {
-    header[col] = String(cellText(cell.value) || '').toLowerCase();
-  });
-  const col = (...needles) => header.findIndex((h) => h && needles.some((n) => h.includes(n)));
+/**
+ * Turn a table (header row + data rows of cell text) into company rows. Header names are matched
+ * loosely, so the Gulberg sheet, Google Maps exports and hand-made lists all work.
+ */
+export function mapCompanyRows(headerRow, dataRows) {
+  const header = headerRow.map((h) => String(h || '').trim().toLowerCase());
+  // Needles are tried in order, so an exact "business name" beats a looser "company …" column.
+  const col = (...needles) => {
+    for (const n of needles) {
+      const i = header.findIndex((h) => (n instanceof RegExp ? n.test(h) : h === n));
+      if (i >= 0) return i;
+    }
+    for (const n of needles) {
+      if (n instanceof RegExp) continue;
+      const i = header.findIndex((h) => h && h.includes(n));
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
   const idx = {
-    name: col('business name', 'company'),
-    category: col('category'),
-    address: col('address'),
-    phone: col('phone'),
-    website: header.findIndex((h) => h === 'website'),
-    websiteFixed: col('website (checked', 'checked/fixed'),
+    name: col('business name', 'company name', 'company', 'name', 'title'),
+    category: col('category', 'type', 'industry'),
+    address: col('address', 'full address', 'street'),
+    phone: col('phone', 'phone number', 'contact number'),
+    website: col('website', 'web site', 'site', 'url', 'domain'),
+    websiteFixed: col('website (checked/fixed)', 'website (checked', 'checked/fixed'),
     websiteStatus: col('website status'),
-    email: header.findIndex((h) => h === 'primary email'),
+    email: col('primary email', 'email', 'e-mail'),
     emailCheck: col('primary email check'),
-    careers: col('careers'),
-    hr: col('hiring', 'hr email'),
+    careers: col('careers page', 'careers', 'career page', 'jobs page'),
+    hr: col('hiring manager email', 'hr email', 'hiring'),
     relevance: col('relevance'),
     notes: col('notes'),
+    country: col('country'),
+    city: col('city'),
+    area: col('area', 'region', 'sector', 'locality', 'neighbourhood', 'neighborhood'),
   };
   const rows = [];
-  ws.eachRow((row, n) => {
-    if (n === 1) return;
-    const get = (i) => (i > 0 ? cellText(row.getCell(i).value) : null);
+  for (const row of dataRows) {
+    const get = (i) => {
+      if (i < 0) return null;
+      const v = row[i];
+      return v == null || String(v).trim() === '' ? null : String(v).trim();
+    };
     const name = get(idx.name);
-    if (!name) return;
+    if (!name) continue;
     const careersRaw = get(idx.careers);
     const emailCheck = get(idx.emailCheck) || '';
     const primary = get(idx.email);
@@ -79,9 +94,77 @@ export async function parseCompaniesXlsx(file) {
       careersNote: careersRaw && !normalizeUrl(careersRaw) ? careersRaw : null,
       relevance: get(idx.relevance),
       notes: get(idx.notes),
+      country: get(idx.country),
+      city: get(idx.city),
+      area: get(idx.area),
     });
-  });
+  }
   return rows;
+}
+
+async function readXlsxTable(source) {
+  const wb = new ExcelJS.Workbook();
+  if (Buffer.isBuffer(source)) await wb.xlsx.load(source);
+  else await wb.xlsx.readFile(source);
+  const ws = wb.worksheets[0];
+  if (!ws) return { header: [], data: [] };
+  const header = [];
+  ws.getRow(1).eachCell({ includeEmpty: true }, (cell, c) => { header[c - 1] = cellText(cell.value) || ''; });
+  const data = [];
+  ws.eachRow((row, n) => {
+    if (n === 1) return;
+    const out = [];
+    row.eachCell({ includeEmpty: true }, (cell, c) => { out[c - 1] = cellText(cell.value); });
+    data.push(out);
+  });
+  return { header, data };
+}
+
+/** Read the company sheet (first worksheet). Header names are matched loosely. */
+export async function parseCompaniesXlsx(file) {
+  const { header, data } = await readXlsxTable(file);
+  return mapCompanyRows(header, data);
+}
+
+/** Minimal RFC 4180 CSV reader (quoted fields, doubled quotes, CRLF, a BOM, ; or tab separators). */
+export function parseCsv(text) {
+  const src = String(text).replace(/^﻿/, '');
+  const firstLine = src.split(/\r?\n/, 1)[0] || '';
+  const count = (ch) => firstLine.split(ch).length;
+  const sep = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0];
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') { field += '"'; i += 1; } else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"' && field === '') quoted = true;
+    else if (ch === sep) { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i += 1;
+      row.push(field); field = '';
+      if (row.some((x) => x !== '')) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.some((x) => x !== '')) rows.push(row);
+  return rows.map((r) => r.map((x) => fixMojibake(x.trim())));
+}
+
+/** Company rows from an uploaded .csv or .xlsx (by extension, else by content). */
+export async function parseCompanyFile(buffer, fileName = '') {
+  const isXlsx = /\.xlsx$/i.test(fileName) || (buffer[0] === 0x50 && buffer[1] === 0x4b);
+  if (isXlsx) {
+    const { header, data } = await readXlsxTable(buffer);
+    return mapCompanyRows(header, data);
+  }
+  if (!/\.(csv|tsv|txt)$/i.test(fileName) && fileName) throw new Error('Upload a .csv or .xlsx file');
+  const [header = [], ...data] = parseCsv(buffer.toString('utf8'));
+  return mapCompanyRows(header, data);
 }
 
 /** Locate the import files in data/import (exact spec names first, then any match). */

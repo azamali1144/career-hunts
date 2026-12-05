@@ -25,7 +25,8 @@
     "jobs:recheck": "npm run jobs:recheck --workspace server --",
     "test": "npm run test --workspace server",
     "setup": "npm install && npm run db:migrate && npm run db:seed",
-    "serve": "npm run start --workspace server"
+    "serve": "npm run start --workspace server",
+    "companies:import": "npm run companies:import --workspace server --"
   },
   "devDependencies": {
     "concurrently": "^9.2.5"

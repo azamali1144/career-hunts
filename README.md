@@ -1,7 +1,7 @@
 # Career Hunts
 
-A local-first job desk for software roles at Gulberg (Islamabad) companies. It keeps every
-company's careers page, every matching role and every application in one PostgreSQL database,
+A local-first job desk for software roles at companies in Pakistan, organised by country, city and
+area (it started with Gulberg, Islamabad). It keeps every company's careers page, every matching role and every application in one PostgreSQL database,
 re-checks the careers pages on a schedule, and gives each job an **Apply studio** that produces
 an ATS-tailored resume, a cover letter and a short outreach email.
 
@@ -28,6 +28,13 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 
 ## Features
 
+**Locations**
+- Every company has a **country, city and area** (for example Pakistan › Islamabad › Gulberg). The first 321 companies are tagged Pakistan › Islamabad › Gulberg.
+- The **location switcher** in the top bar lists All locations › country › city › area with company, role and new-role counts. The choice is remembered and applies to the Job Feed, KPIs, Tracker, Companies and **Sync Now** (which then syncs only that place).
+- Cards under the switcher show the places one level down (cities of a country, areas of a city) with their counts; click one to drill in.
+- The Job Feed and Companies lists are grouped by city or area with a count per section (turn grouping off in the feed with the checkbox).
+- **Import list** (Companies) adds a CSV or Excel company list for a new city or area; see [Adding a new city or area](#adding-a-new-city-or-area).
+
 **Job Feed**
 - KPI bar (Total matching roles, New today, Pending review, Applied, Emails sent, Interviews). Clicking a card filters the table.
 - Filters: resume (AI/ML, Senior SDE, Both), fit (Strong/Good/Partial), application status, email status, work mode (Islamabad on-site, Hybrid, Remote), free-text search.
@@ -46,8 +53,8 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 - Detail panel per application: activity timeline (Ingested, Resume tailored, Cover letter, Applied, Email sent, Status changes, Follow-up set), markdown notes, follow-up date picker and re-download links for the exact files used.
 
 **Companies directory**
-- All 321 companies from the sheet, with scrape status (active / no matching roles / fetch error / not checked), last scrape time, HTTP status, SSL health, detected ATS, and published emails (verified or not).
-- Add a company, edit careers URLs and emails, or sync one company on demand.
+- Every company for the chosen location, grouped by area, with scrape status (active / no matching roles / fetch error / not checked), last scrape time, HTTP status, SSL health, detected ATS, and published emails (verified or not).
+- Add a company (with country, city, area), edit careers URLs and emails, sync one company on demand, or import a whole list.
 
 **Careers sync (scraper)**
 - Runs every 12 hours by default (editable in Settings) plus a **Sync Now** button with a live progress drawer.
@@ -91,7 +98,7 @@ the resume is rejected.
 
 | Table | Purpose |
 |---|---|
-| `companies` | name, website, `careers_url`, `primary_email`, `email_verified`, `hr_email`, `last_scraped_at`, `scrape_status` (`active`/`no_roles`/`error`), `status_note`, HTTP/SSL health, ATS type |
+| `companies` | name, `country`, `city`, `area`, website, `careers_url`, `careers_checked_at`, `primary_email`, `email_verified`, `hr_email`, `last_scraped_at`, `scrape_status` (`active`/`no_roles`/`error`), `status_note`, HTTP/SSL health, ATS type |
 | `jobs` | `company_id`, `title`, `title_key` + `canonical_url` (duplicate keys, unique per company), `tech_stack`, `matched_resume`, `fit_score`, `fit_reasoning`, `location`, `work_mode`, `job_url`, `job_description_raw`, `is_new`, `is_active`, `ingested_at`, `updated_at` |
 | `applications` | `job_id`, `status`, `email_sent`, `email_sent_at`, `recipient_email`, `email_subject`, `email_body`, `applied_at`, `follow_up_date`, `notes`, ATS scores |
 | `documents` | generated files per application (`resume_pdf`, `resume_docx`, `cover_letter_pdf`) stored as `bytea` |
@@ -260,6 +267,16 @@ Restart the server after changing `.env`.
 5. Track progress in **Application Tracker**: drag cards to *Interviewing*, *Technical Test*, *Offer*… and keep interview notes in markdown.
 6. Fix a broken careers link or add a new company in **Companies**, then sync that company only.
 
+### Adding a new city or area
+
+1. Get the company list as CSV or Excel with a header row. Recognised columns (any order, loose names): **Business Name** (or Company / Name), **Website**, Careers Page, Category, Address, Phone, Email, HR Email, and optionally **Country**, **City**, **Area**. A Google Maps export or a sheet like the Gulberg one works as is.
+2. **Companies → Import list**, choose the file, type the **City** (for example `Rawalpindi`) and, for a single-area list, the **Area**. Leave Area empty for a whole-city list: each company's area is read from its address (Islamabad sectors such as F-7 or I-8, Blue Area, DHA, Bahria Town, Saddar, Johar Town, Clifton…); the rest go under "Other areas". Columns in the file win over the form.
+3. **Preview** shows how many companies are new, per area, and which are already in the database. A company counts as already listed when its website (or careers page) has the same domain, or its name matches ignoring "Pvt Ltd", "Inc" and similar, in any city. Those are never added twice and keep their original location; blank fields (website, careers page, emails, phone) are filled from the new list.
+4. **Import**. The app switches to the new city. Categories that are clearly not IT (construction, real estate, restaurants, schools…) are marked Non-IT and left out of syncs.
+5. Press **Sync Now**. For companies with a website but no careers page, the sync looks for one (a careers/jobs link on the home page, a hosted job board such as Workable or Lever, or `/careers`, `/jobs`), saves it, then reads the roles from it. A company where nothing is found is checked again after 14 days.
+
+From a terminal: `npm run companies:import -- path/to/list.xlsx --city Rawalpindi [--area "Saddar"] [--country Pakistan] [--dry]`.
+
 ### How duplicates are kept out
 
 Every role gets two keys before it is stored:
@@ -285,6 +302,7 @@ Run from the repository root.
 | `npm run build` | Build `web/dist` |
 | `npm run db:migrate` | Create/upgrade the PostgreSQL tables |
 | `npm run db:seed` | Import the HTML report and the companies sheet (idempotent) |
+| `npm run companies:import -- file.xlsx --city Lahore [--area "Johar Town"] [--dry]` | Import a company list for a city or area (`--dry` to preview) |
 | `npm run db:import-sqlite` | One-time copy of the old SQLite database into PostgreSQL (`-- --replace` to empty PostgreSQL first) |
 | `npm run db:reset -- --yes` | Drop every table (then migrate + seed again) |
 | `npm run scrape` | One sync from the terminal with a live log |
@@ -394,8 +412,9 @@ All endpoints are under `/api` and return JSON.
 | Method & path | Description |
 |---|---|
 | `GET /health` | `{ ok, ai, smtp }` |
-| `GET /jobs` | Feed. Query: `resume`, `fit`, `status`, `email=sent\|not_sent`, `workMode`, `new`, `newToday`, `applied`, `interviews`, `overdue`, `q`, `companyId`, `ids`, `includeInactive`, `sort=newest\|fit\|company\|status\|followup` (lists are comma-separated) |
-| `GET /jobs/kpis` | KPI counts |
+| `GET /jobs` | Feed. Query: `resume`, `fit`, `status`, `email=sent\|not_sent`, `workMode`, `new`, `newToday`, `applied`, `interviews`, `overdue`, `q`, `companyId`, `ids`, `includeInactive`, `country`, `city`, `area` (`__none` = not set), `sort=newest\|fit\|company\|status\|followup\|location` (lists are comma-separated) |
+| `GET /jobs/kpis` | KPI counts. Query: `country`, `city`, `area` |
+| `GET /locations` | Country › city › area tree with `companies`, `withCareers`, `unsynced`, `jobs`, `newJobs` at every level |
 | `GET /jobs/export.csv` | CSV of the same query |
 | `GET /jobs/:id` | Job + application + timeline + description |
 | `POST /jobs` | Add a job manually `{ companyId, title, jobUrl?, location?, techStack?, description? }` |
@@ -410,11 +429,12 @@ All endpoints are under `/api` and return JSON.
 | `POST /studio/:jobId/email/send` | Send via SMTP with attachments |
 | `GET /studio/:jobId/files/resume.pdf\|resume.docx\|cover-letter.pdf` | Downloads, saved as `Resume.pdf`, `Resume.docx`, `Cover letter.pdf` (SMTP attachments use the same names) |
 | `GET /resumes` · `GET /resumes/:kind` · `POST /resumes/:kind` (multipart `file`) | Base resumes |
-| `GET /companies` | Query: `q`, `status=active\|no_roles\|error\|unchecked`, `careers=yes\|no` |
-| `GET /companies/stats` | Counts |
-| `POST /companies` · `PATCH /companies/:id` | Add / edit |
+| `GET /companies` | Query: `q`, `status=active\|no_roles\|error\|unchecked`, `careers=yes\|no`, `country`, `city`, `area` |
+| `GET /companies/stats` | Counts (same location query) |
+| `POST /companies` · `PATCH /companies/:id` | Add / edit (`country`, `city`, `area` included) |
+| `POST /companies/import` | Multipart `file` (.csv/.xlsx) + `country`, `city`, `area`, `dryRun=1` to preview. Returns new / already listed / skipped counts per place |
 | `POST /companies/:id/scrape` | Sync one company |
-| `POST /scrape/run` | Start a sync (202), `409` if one is running |
+| `POST /scrape/run` | Start a sync (202), `409` if one is running. Body: `{ companyIds? }` or `{ country?, city?, area? }` |
 | `GET /scrape/status` · `GET /scrape/stream` (SSE) · `GET /scrape/logs` | Progress and history |
 | `GET /scrape/schedule` · `PUT /scrape/schedule` `{ cron?, enabled? }` | Cron settings |
 | `GET /settings` | Schedule, AI, SMTP, resumes |

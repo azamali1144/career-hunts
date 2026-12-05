@@ -35,6 +35,7 @@ export const config = {
     linkedin: process.env.APPLICANT_LINKEDIN || '',
     address: process.env.APPLICANT_ADDRESS || '',
     company: process.env.APPLICANT_COMPANY || '',
+    position: process.env.APPLICANT_POSITION || '',
   },
   smtp: {
     host: process.env.SMTP_HOST || '',

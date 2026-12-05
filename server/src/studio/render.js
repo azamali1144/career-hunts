@@ -510,7 +510,7 @@ function titleCaseName(s) {
 
 const LETTER = {
   pageSize: 'A4',
-  margins: { top: 40, bottom: 40, left: 40, right: 40 },
+  margins: { top: 34, bottom: 36, left: 40, right: 40 },
   fonts: { regular: sans3(400), semibold: sans3(600), bold: sans3(700), italic: sans3(400, 'italic') },
   ink: '#111111',
   accent: '#0070C0',
@@ -521,14 +521,24 @@ const LETTER = {
  * blue, then the letter. No date. Lines starting with "•" or "-" become bullets, and the
  * job title and company name are set in blue wherever they appear.
  */
-export async function renderCoverLetterPdf({ name, address, phone, email, recipient = [], highlight = [], text }, file) {
+export async function renderCoverLetterPdf(letter, file) {
+  // Shrink type and spacing a step at a time until the letter fits on one page.
+  const steps = [[10.5, 2.4, 0.8], [10.2, 2, 0.7], [9.9, 1.6, 0.6], [9.6, 1.2, 0.5]];
+  for (const [k, [size, gap, para]] of steps.entries()) {
+    const pages = await drawCoverLetter(letter, file, { SIZE: size, GAP: gap, PARA: para });
+    if (pages === 1 || k === steps.length - 1) return file;
+  }
+  return file;
+}
+
+async function drawCoverLetter({ name, address, phone, email, recipient = [], highlight = [], text }, file, { SIZE, GAP, PARA }) {
   const st = LETTER;
   const { doc, done } = newPdf(file, `${name} - Cover Letter`, st);
+  let pages = 1;
   const newPage = startPages(doc, st);
+  doc.on('pageAdded', () => { pages += 1; });
   const L = st.margins.left;
   const W = doc.page.width - L - st.margins.right;
-  const SIZE = 10.5;
-  const GAP = 2.6;
   const marks = highlight.filter((h) => h && h.length > 1).sort((a, b) => b.length - a.length);
 
   smallCaps(doc, name, { x: L, width: W, y: doc.y + 8, size: 20, font: 'bold', color: st.ink, ratio: 0.78 });
@@ -544,7 +554,7 @@ export async function renderCoverLetterPdf({ name, address, phone, email, recipi
   doc.y = y + 16;
 
   for (const r of recipient.filter(Boolean)) doc.font('regular').fontSize(SIZE).fillColor(st.accent).text(r, L, doc.y, { width: W, lineGap: GAP });
-  if (recipient.length) doc.moveDown(1.1);
+  if (recipient.length) doc.moveDown(PARA + 0.2);
 
   const runsFor = (t) => emphasisRuns(t, marks).map((r) => ({ t: r.t, font: 'regular', color: r.em ? st.accent : st.ink }));
   const paras = String(text).replace(/\r/g, '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -572,9 +582,9 @@ export async function renderCoverLetterPdf({ name, address, phone, email, recipi
       doc.fontSize(SIZE);
       writeRuns(doc, runsFor(lines.join(' ').trim()), L, doc.y, { width: W, lineGap: GAP, align: 'justify' });
     }
-    doc.moveDown(0.9);
+    doc.moveDown(PARA);
   }
   doc.end();
   await done;
-  return file;
+  return pages;
 }

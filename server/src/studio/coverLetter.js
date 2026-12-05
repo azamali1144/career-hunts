@@ -36,7 +36,7 @@ export function pickAchievements(resume, job, n = 3) {
 export function currentPosition(resume, profile = {}) {
   const exp = resume.sections.find((s) => s.type === 'experience');
   const latest = exp?.entries?.[0] || {};
-  return { role: latest.role || '', company: profile.company || latest.org || '' };
+  return { role: profile.position || latest.role || '', company: profile.company || latest.org || '' };
 }
 
 const possessive = (n) => (/s$/i.test(n) ? `${n}'` : `${n}'s`);
@@ -57,10 +57,10 @@ export function coverLetterLocal(resume, job, applicantName, profile = {}) {
 
   const p1 = `In my search for a new challenge where I can apply my ${years ? `${years} years of ` : ''}experience across the full software development life cycle, including requirement analysis, design, development, and maintenance, I was pleased to find ${possessive(company)} opening for ${article(title)} ${title}. Eager to learn more about this opportunity, I have enclosed my CV for your review.`;
   const now = pos.role && pos.company ? `I currently work as ${article(pos.role)} ${pos.role} at ${pos.company}` : pos.company ? `I currently work at ${pos.company}` : 'Throughout my career I have built and shipped production software';
-  const stack = matched.length ? `, and my experience covers ${joinList(matched.slice(0, 5))}, all of which your posting asks for` : '';
-  const p2 = `As my career profile illustrates, I am well prepared to meet and exceed your expectations. ${now}${stack}. I am used to fast-paced environments that call for close attention to detail, accuracy, and clear communication. If given the opportunity, I will bring the same focus to your team and help you reach your immediate and long-range goals.`;
+  const stack = matched.length ? ` My hands-on experience with ${joinList(matched.slice(0, 5))} lines up directly with the core requirements of this role.` : '';
+  const p2 = `As my career profile illustrates, I am well prepared to meet and exceed your expectations. ${now}, where I own features end to end, from requirements and system design through development, deployment, and maintenance.${stack} This work has taught me to deliver under tight deadlines with close attention to detail, accuracy, and clear communication across teams. If given the opportunity, I will bring the same commitment to ${company} and help accelerate the achievement of your immediate and long-range goals.`;
   const p3 = ach.length ? `Further, I would bring the following strengths to your team:\n${ach.map((a) => `• ${asBullet(a.text)}`).join('\n')}` : '';
-  const p4 = `With me, you will gain a diligent, goal-oriented professional with the dedication and focus required to succeed as ${article(title)} ${title}. I would welcome the opportunity to meet and discuss this opening in detail. I am also available to travel and relocate if the role requires it.`;
+  const p4 = `In me, you will gain a diligent, goal-oriented professional with the agility, dedication, and focus required to succeed as ${article(title)} ${title}. I would welcome the opportunity to meet in person and discuss this opening in detail. I am also available to travel and relocate if the role requires it.`;
   const p5 = 'Thank you for your consideration. I look forward to hearing from you.';
   return { text: ['Dear Hiring Manager,', p1, p2, p3, p4, p5, `Sincerely,\n${name}\nEnclosure`].filter(Boolean).join('\n\n') };
 }

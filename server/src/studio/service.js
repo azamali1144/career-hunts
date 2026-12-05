@@ -9,7 +9,7 @@ import { logActivity } from '../services/activity.js';
 import { sendMail } from '../services/mailer.js';
 import { parseResume } from './parseResume.js';
 import { tailorResume } from './tailor.js';
-import { generateCoverLetter } from './coverLetter.js';
+import { generateCoverLetter, currentPosition } from './coverLetter.js';
 import { generateEmail, lintEmail } from './email.js';
 import { renderResumePdf, renderResumeDocx, renderCoverLetterPdf } from './render.js';
 import { safeFilePart, titleCase, shortCompany } from './text.js';
@@ -97,7 +97,7 @@ export async function saveCoverLetter(jobId, text, { quiet = false } = {}) {
   const { base } = loadBase(app.baseResume || defaultResumeKind(job));
   const name = applicantName(base);
   const file = path.join(jobDir(jobId), `${lastName(name)}_Cover_Letter_${safeFilePart(job.companyName)}.pdf`);
-  await renderCoverLetterPdf({ ...letterHeader(base, job), name, text }, file);
+  await renderCoverLetterPdf({ ...letterHeader(base, job, name), name, text }, file);
   const updated = updateApp(app.id, { coverLetterText: text, coverLetterPath: file });
   if (!quiet) logActivity({ jobId, applicationId: app.id, type: 'cover_letter', message: 'Edited cover letter' });
   return { application: updated, text };
@@ -106,16 +106,21 @@ export async function saveCoverLetter(jobId, text, { quiet = false } = {}) {
 const PHONE = /\(?\+?\d[\d\s()-]{7,}\d/;
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
 
-/** Sender and recipient lines for the cover letter page. */
-export function letterHeader(base, job) {
+/**
+ * Header lines for the cover letter page: address and contact under the name, then a blue
+ * block with the applicant's name, current position and current company (and its city when
+ * the company is given as "Company, City").
+ */
+export function letterHeader(base, job, name) {
   const profile = getProfile();
   const contact = (base.contact || []).join(' | ');
-  const c = job.company || {};
+  const pos = currentPosition(base, profile);
+  const [org, ...place] = String(pos.company || '').split(',').map((x) => x.trim());
   return {
     address: profile.address,
     phone: profile.phone || config.applicant.phone || contact.match(PHONE)?.[0]?.trim() || '',
     email: (profile.email || config.applicant.email || contact.match(EMAIL)?.[0] || '').toLowerCase(),
-    recipient: ['Hiring Manager', job.companyName, c.address].filter(Boolean),
+    recipient: [name, pos.role, org, place.join(', ')].filter(Boolean),
     highlight: [job.title, job.companyName],
   };
 }

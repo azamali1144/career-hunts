@@ -17,10 +17,10 @@ export function SettingsDrawer({ open, onClose }) {
   const [cron, setCron] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState('');
-  const [profile, setProfile] = useState({ address: '', company: '', phone: '', email: '' });
+  const [profile, setProfile] = useState({ address: '', position: '', company: '', phone: '', email: '' });
   const toast = useToast();
 
-  const load = () => api.settings().then((d) => { setS(d); setCron(d.schedule.cron); setProfile({ address: '', company: '', phone: '', email: '', ...d.profile }); }).catch(setError);
+  const load = () => api.settings().then((d) => { setS(d); setCron(d.schedule.cron); setProfile({ address: '', position: '', company: '', phone: '', email: '', ...d.profile }); }).catch(setError);
   useEffect(() => { if (open) load(); }, [open]);
 
   const save = async (patch) => {
@@ -65,7 +65,10 @@ export function SettingsDrawer({ open, onClose }) {
             <h3 className="font-medium">Cover letter details</h3>
             <p className="text-sm text-mut">Printed on every cover letter. Saved only in your local database. Phone and email fall back to your resume.</p>
             <Field label="Current address"><input className={inputCls} value={profile.address} onChange={(e) => setProfile({ ...profile, address: e.target.value })} placeholder="Area, City" /></Field>
-            <Field label="Current company" hint="Used in the letter: I currently work as … at …"><input className={inputCls} value={profile.company} onChange={(e) => setProfile({ ...profile, company: e.target.value })} placeholder="Company, City" /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Current position" hint="Defaults to your latest resume role"><input className={inputCls} value={profile.position} onChange={(e) => setProfile({ ...profile, position: e.target.value })} placeholder="From resume" /></Field>
+              <Field label="Current company" hint="Company, City"><input className={inputCls} value={profile.company} onChange={(e) => setProfile({ ...profile, company: e.target.value })} placeholder="Company, City" /></Field>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Phone"><input className={inputCls} value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} placeholder="From resume" /></Field>
               <Field label="Email"><input className={inputCls} value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} placeholder="From resume" /></Field>

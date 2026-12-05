@@ -4,6 +4,7 @@ import { applications, jobs, APP_STATUSES } from '../db/schema.js';
 import { ensureApplication } from '../studio/service.js';
 import { logActivity } from './activity.js';
 import { httpError } from '../routes/util.js';
+import { blockAppliedJob } from './cleanup.js';
 
 /** Applies a patch to a job's application and records timeline events. */
 export async function updateApplication(jobId, body) {
@@ -36,5 +37,7 @@ export async function updateApplication(jobId, body) {
     await db.update(jobs).set({ isNew: false }).where(eq(jobs.id, jobId));
   }
   for (const e of events) await logActivity({ jobId, applicationId: app.id, ...e });
+  // Once acted on, the role can never be ingested again as a new job.
+  if ((patch.status && patch.status !== 'Pending') || patch.emailSent) await blockAppliedJob(jobId);
   return one(db.select().from(applications).where(eq(applications.id, app.id)));
 }

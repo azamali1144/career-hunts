@@ -1,24 +1,30 @@
 import { and, eq } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
-import { jobs } from '../db/schema.js';
+import { jobs, companies } from '../db/schema.js';
+import { findDuplicate } from './dedupe.js';
 import { normalizeTitle, normalizeUrl, canonicalUrl, titleKey, detectWorkMode } from './normalize.js';
 import { logActivity } from './activity.js';
 
-/**
- * Find an existing job at this company: same title key (order-insensitive title), or the same
- * canonical posting URL when the URL points at one posting.
- */
-export async function findExistingJob(companyId, title, jobUrl, tx = db) {
-  const byTitle = await one(tx.select().from(jobs).where(and(eq(jobs.companyId, companyId), eq(jobs.titleKey, titleKey(title)))));
-  if (byTitle) return byTitle;
-  const url = canonicalUrl(jobUrl);
-  if (!url) return null;
-  return one(tx.select().from(jobs).where(and(eq(jobs.companyId, companyId), eq(jobs.canonicalUrl, url), eq(jobs.normalizedTitle, normalizeTitle(title)))));
+/** Existing row for this role at this company (or another row for the same company), if any. */
+export async function findExistingJob(company, title, jobUrl, tx = db) {
+  return (await findDuplicate(company, title, jobUrl, tx)).job || null;
 }
 
-/** Insert a job if it is new, otherwise refresh last_seen_at. Returns { job, created }. */
+async function companyOf(input, tx) {
+  return input.company || one(tx.select().from(companies).where(eq(companies.id, input.companyId)));
+}
+
+/**
+ * Insert a job if it is new, otherwise refresh last_seen_at on the row we already have.
+ * Returns { job, created } or { blocked } when the role was deleted or applied to before.
+ */
 export async function upsertJob(input, { markNew = true, source = 'scraper', existing, tx = db } = {}) {
-  const found = existing === undefined ? await findExistingJob(input.companyId, input.title, input.jobUrl, tx) : existing;
+  let found = existing;
+  if (found === undefined) {
+    const dup = await findDuplicate(await companyOf(input, tx), input.title, input.jobUrl, tx);
+    if (dup.blocked) return { job: null, created: false, blocked: dup.blocked };
+    found = dup.job || null;
+  }
   const ts = nowIso();
   if (found) {
     const patch = { lastSeenAt: ts, isActive: true };
@@ -49,7 +55,7 @@ export async function upsertJob(input, { markNew = true, source = 'scraper', exi
   }).onConflictDoNothing().returning();
   if (!row) {
     // Lost a race with a concurrent insert of the same role: treat as existing.
-    return { job: await findExistingJob(input.companyId, input.title, input.jobUrl, tx), created: false };
+    return { job: await one(tx.select().from(jobs).where(and(eq(jobs.companyId, input.companyId), eq(jobs.titleKey, titleKey(input.title))))), created: false };
   }
   await logActivity({ jobId: row.id, type: 'ingested', message: `Ingested from ${source}` }, tx);
   return { job: row, created: true };

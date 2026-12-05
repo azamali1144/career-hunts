@@ -6,10 +6,10 @@ import { companies, jobs, scrapeLogs } from '../db/schema.js';
 import { config } from '../config.js';
 import { collectPostings } from './adapters/index.js';
 import { jitter, closeBrowser } from './fetcher.js';
-import { findExistingJob, upsertJob } from '../services/jobs.js';
+import { upsertJob } from '../services/jobs.js';
+import { findDuplicate } from '../services/dedupe.js';
 import { evaluateFit } from '../services/fit.js';
 import { extractSkills } from '../services/keywords.js';
-import { isDismissed } from '../services/cleanup.js';
 
 export const scrapeEvents = new EventEmitter();
 scrapeEvents.setMaxListeners(50);
@@ -45,15 +45,18 @@ async function scrapeCompany(company) {
 
   for (const p of result.postings) {
     if (!p.title) continue;
-    const existing = await findExistingJob(company.id, p.title, p.url);
-    if (existing) {
-      await upsertJob({ companyId: company.id, title: p.title, jobUrl: p.url, location: p.location, jobDescriptionRaw: p.description }, { markNew: false, existing });
-      seenIds.push(existing.id);
-      summary.matched += 1;
+    // Already have it (here or under another row for the same company), or deleted/applied before.
+    const dup = await findDuplicate(company, p.title, p.url);
+    if (dup.blocked) {
+      summary.skipped += 1;
       continue;
     }
-    if (await isDismissed(company, p.title, p.url)) {
-      summary.skipped += 1;
+    if (dup.job) {
+      if (dup.job.companyId === company.id) {
+        await upsertJob({ companyId: company.id, title: p.title, jobUrl: p.url, location: p.location, jobDescriptionRaw: p.description }, { markNew: false, existing: dup.job });
+        seenIds.push(dup.job.id);
+      }
+      summary.matched += 1;
       continue;
     }
     const techStack = p.techStack || extractSkills(`${p.title}\n${p.description || ''}`).slice(0, 12).join(', ') || null;
@@ -63,6 +66,7 @@ async function scrapeCompany(company) {
       continue;
     }
     const { job, created } = await upsertJob({
+      company,
       companyId: company.id,
       title: p.title,
       jobUrl: p.url,
@@ -72,7 +76,8 @@ async function scrapeCompany(company) {
       matchedResume: fit.matchedResume,
       fitScore: fit.fitScore,
       fitReasoning: fit.fitReasoning,
-    }, { markNew: true, source: `scraper (${result.ats})` });
+    }, { markNew: true, source: `scraper (${result.ats})`, existing: null });
+    if (!job) continue;
     seenIds.push(job.id);
     summary.matched += 1;
     if (created) summary.newJobs.push({ id: job.id, title: job.title, fit: fit.fitScore, resume: fit.matchedResume });

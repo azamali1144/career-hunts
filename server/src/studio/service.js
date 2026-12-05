@@ -13,6 +13,7 @@ import { renderResumePdf, renderResumeDocx, renderCoverLetterPdf } from './rende
 import { safeFilePart, titleCase, shortCompany } from './text.js';
 import { httpError } from '../routes/util.js';
 import { getProfile } from '../services/profile.js';
+import { blockAppliedJob } from '../services/cleanup.js';
 
 const AI_TITLE = /\b(ai|ml|machine learning|llm|genai|generative|nlp|data scien|deep learning|agentic|prompt)\b/i;
 
@@ -182,6 +183,7 @@ export async function sendEmailForJob(jobId) {
   await logActivity({ jobId, applicationId: app.id, type: 'email_sent', message: `Email sent to ${app.recipientEmail} via SMTP (${attachments.length} attachment(s))` });
   if (app.status === 'Pending') await logActivity({ jobId, applicationId: app.id, type: 'status_change', message: 'Status Pending → Applied' });
   await db.update(jobs).set({ isNew: false }).where(eq(jobs.id, job.id));
+  await blockAppliedJob(job.id);
   return { application: updated };
 }
 

@@ -83,10 +83,11 @@ jobsRouter.post('/', async (req, res) => {
   const { upsertJob } = await import('../services/jobs.js');
   const { evaluateFit } = await import('../services/fit.js');
   const fit = await evaluateFit({ title, location, techStack, jobDescriptionRaw: description });
-  const { job, created } = await upsertJob({
+  const { job, created, blocked } = await upsertJob({
     companyId: Number(companyId), title, jobUrl, location, techStack, jobDescriptionRaw: description,
     matchedResume: fit.matchedResume || 'SDE', fitScore: fit.fitScore || 'Partial', fitReasoning: fit.fitReasoning,
   }, { markNew: true, source: 'manual entry' });
+  if (blocked) throw httpError(409, `You ${blocked.reason === 'applied' ? 'already applied to' : 'deleted'} "${blocked.title}" at ${blocked.company}.`);
   await db.update(jobs).set({ updatedAt: nowIso() }).where(eq(jobs.id, job.id));
   res.status(created ? 201 : 200).json(await getJobRow(job.id));
 });

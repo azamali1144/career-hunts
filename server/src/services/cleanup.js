@@ -1,9 +1,10 @@
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { db, one, q, nowIso } from '../db/client.js';
 import { companies, jobs, jobBlocklist } from '../db/schema.js';
 import { resumeTexts } from './resumes.js';
 import { normalizeCompanyName, titleKey, canonicalUrl } from './normalize.js';
 import { screenJob, isPlaceholderName, nameFromWebsite } from './screen.js';
+import { duplicateGroups } from './dedupe.js';
 
 /**
  * Removing jobs from the feed. A deleted job goes on the blocklist (company + title key, and the
@@ -11,14 +12,6 @@ import { screenJob, isPlaceholderName, nameFromWebsite } from './screen.js';
  * emailed, moved past Pending) are never removed by the re-check.
  */
 const companyKeyOf = (c) => c.nameKey || normalizeCompanyName(c.name);
-
-/** True if this role is on the blocklist (deleted, or already applied to). */
-export async function isDismissed(company, title, url) {
-  const conds = [and(eq(jobBlocklist.companyKey, companyKeyOf(company)), eq(jobBlocklist.titleKey, titleKey(title)))];
-  const cu = canonicalUrl(url);
-  if (cu && cu !== canonicalUrl(company.careersUrl) && cu !== canonicalUrl(company.website)) conds.push(eq(jobBlocklist.canonicalUrl, cu));
-  return Boolean(await one(db.select({ id: jobBlocklist.id }).from(jobBlocklist).where(or(...conds)).limit(1)));
-}
 
 export async function blockJob(row, reason, tx = db) {
   await tx.insert(jobBlocklist).values({
@@ -31,6 +24,12 @@ export async function blockJob(row, reason, tx = db) {
   }).onConflictDoNothing();
 }
 
+/** Put a job you applied to (or emailed) on the blocklist, so it is never ingested again. */
+export async function blockAppliedJob(jobId) {
+  const [row] = await jobsWithCompany([jobId]);
+  if (row) await blockJob(row, 'applied');
+}
+
 async function jobsWithCompany(ids) {
   if (!ids.length) return [];
   return (await db.select({ job: jobs, company: companies }).from(jobs)
@@ -38,10 +37,10 @@ async function jobsWithCompany(ids) {
     .map((r) => ({ ...r.job, company: r.company }));
 }
 
-async function removeJobs(rows) {
+async function removeJobs(rows, { block = true } = {}) {
   if (!rows.length) return 0;
   await db.transaction(async (tx) => {
-    for (const r of rows) await blockJob(r, 'deleted', tx);
+    if (block) for (const r of rows) await blockJob(r, 'deleted', tx);
     // Applications, documents and the timeline go with the job (ON DELETE CASCADE).
     await tx.delete(jobs).where(inArray(jobs.id, rows.map((r) => r.id)));
   });
@@ -93,7 +92,25 @@ export async function recheckJobs({ dryRun = false } = {}) {
     const item = { id: r.id, title: r.title, company: r.company.name, reason: s.reason };
     if (keep.has(r.id)) kept.push(item); else remove.push({ ...item, row: r });
   }
+
+  // Duplicates of the same role: keep the one you acted on (else the oldest), remove the rest.
+  const failing = new Set(remove.map((x) => x.id));
+  const dupes = [];
+  for (const group of await duplicateGroups()) {
+    group.sort((a, b) => Number(keep.has(b.id)) - Number(keep.has(a.id)) || a.id - b.id);
+    const [first, ...rest] = group;
+    for (const r of rest) {
+      if (keep.has(r.id) || failing.has(r.id)) continue;
+      dupes.push({ id: r.id, title: r.title, company: r.company.name, reason: `Duplicate of #${first.id} "${first.title}" (${first.company.name}).`, row: r });
+    }
+  }
+
   const renamed = dryRun ? [] : await fixPlaceholderCompanyNames();
-  const removed = dryRun ? 0 : await removeJobs(remove.map((x) => x.row));
-  return { checked: rows.length, toRemove: remove.map(({ row, ...x }) => x), keptBecauseActedOn: kept, removed, renamedCompanies: renamed, dryRun };
+  let removed = 0;
+  if (!dryRun) {
+    removed += await removeJobs(remove.map((x) => x.row));
+    removed += await removeJobs(dupes.map((x) => x.row), { block: false });
+  }
+  const strip = ({ row, ...x }) => x;
+  return { checked: rows.length, toRemove: [...remove, ...dupes].map(strip), duplicates: dupes.length, keptBecauseActedOn: kept, removed, renamedCompanies: renamed, dryRun };
 }

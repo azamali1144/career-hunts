@@ -106,6 +106,7 @@ const TITLE_SYNONYM = {
 export function titleKey(title = '') {
   const words = String(title).toLowerCase()
     .replace(/[()[\]{}|,;:!?"'’`]+/g, ' ')
+    .replace(/\b(node|react|vue|next|nest|express)[\s.-]?js\b/g, '$1')
     .replace(/\s[-–—/]\s/g, ' ')
     .split(/\s+/)
     .map((w) => w.replace(/^[.\-/]+|[.\-/]+$/g, ''))

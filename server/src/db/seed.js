@@ -6,7 +6,6 @@ import { config } from '../config.js';
 import { parseMatchingJobsHtml, parseCompaniesXlsx, findImportFiles } from './importers.js';
 import { normalizeCompanyName, normalizeUrl, hostOf, detectWorkMode } from '../services/normalize.js';
 import { isPlaceholderName, nameFromWebsite } from '../services/screen.js';
-import { isDismissed } from '../services/cleanup.js';
 import { upsertJob } from '../services/jobs.js';
 
 const RESUME_LABEL = { AI: 'the AI/ML resume', SDE: 'the Senior SDE resume', Both: 'both resumes' };
@@ -121,8 +120,8 @@ export async function seed({ markNew = false, log = console.log } = {}) {
         `Matched to ${RESUME_LABEL[j.m] || j.m} on ${j.stack}.`,
         j.note ? `Caveat: ${j.note}.` : null,
       ].filter(Boolean).join(' ');
-      if (await isDismissed(c, j.title, j.job)) continue;
       const { created } = await upsertJob({
+        company: c,
         companyId: c.id,
         title: j.title,
         techStack: j.stack,

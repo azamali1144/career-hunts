@@ -96,7 +96,7 @@ export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
       {recheck && (
         <div className="rounded-lg border border-line bg-card p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex-1 text-sm"><b>{recheck.toRemove.length}</b> of {recheck.checked} roles don't fit your resumes.{recheck.keptBecauseActedOn.length ? ` ${recheck.keptBecauseActedOn.length} more would fail but are kept because you already acted on them.` : ''}</div>
+            <div className="flex-1 text-sm"><b>{recheck.toRemove.length}</b> of {recheck.checked} roles should go{recheck.duplicates ? ` (${recheck.duplicates} duplicate${recheck.duplicates === 1 ? '' : 's'}, ${recheck.toRemove.length - recheck.duplicates} off-stack)` : ' because they don\'t fit your resumes'}.{recheck.keptBecauseActedOn.length ? ` ${recheck.keptBecauseActedOn.length} more would fail but are kept because you already acted on them.` : ''}</div>
             <Button size="sm" variant="solid" onClick={() => runRecheck(true)} busy={busy === 'recheck'} className="bg-red-600 hover:bg-red-700"><Trash2 className="size-4" />Remove {recheck.toRemove.length}</Button>
             <Button size="sm" variant="ghost" onClick={() => setRecheck(null)}>Cancel</Button>
           </div>

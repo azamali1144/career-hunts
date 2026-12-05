@@ -260,6 +260,17 @@ Restart the server after changing `.env`.
 5. Track progress in **Application Tracker**: drag cards to *Interviewing*, *Technical Test*, *Offer*… and keep interview notes in markdown.
 6. Fix a broken careers link or add a new company in **Companies**, then sync that company only.
 
+### How duplicates are kept out
+
+Every role gets two keys before it is stored:
+
+- **`title_key`**: the title lower-cased, with abbreviations expanded (`Sr.` → senior, `NodeJS`/`Node.js`/`Node JS` → node, `Dev` → developer), filler words (remote, urgent, hiring, years of experience) dropped and the words sorted. "Sr. Node.js Developer (Remote)" and "Node JS Developer - Senior" get the same key.
+- **`canonical_url`**: the posting link without `https://`, `www.`, trailing slash and tracking parameters (`utm_*`, `ref`, `source`…).
+
+A new posting is treated as one you already have when, at the same company (same name ignoring "Pvt Ltd"/"Inc", or same website), it has the same posting link, the same title key, or a near-identical title (word overlap of at least 80% with no seniority or number difference, or a spelling distance of at most 10%). The database also has a unique index on `(company_id, title_key)`, so two parallel syncs cannot both insert it.
+
+Roles you **delete** or **apply to** are written to `job_blocklist`. A later sync never adds them again, even if you delete the job row or the company re-posts the same role, so you won't apply twice. **Re-check feed** (or `npm run jobs:recheck`) also merges duplicates already in the database: it keeps the copy you acted on, or the oldest one.
+
 ---
 
 ## Commands
@@ -279,7 +290,7 @@ Run from the repository root.
 | `npm run scrape` | One sync from the terminal with a live log |
 | `npm run scrape -- 27 84` | Sync only company ids 27 and 84 |
 | `npm run jobs:recheck` | Remove roles that don't fit your resumes (`-- --dry` to only list them) |
-| `npm test` | Server unit tests (`node --test`) |
+| `npm test` | Server unit tests (`node --test`); set `TEST_DATABASE_URL` to an empty test database to also run the PostgreSQL tests |
 | `npm run db:generate --workspace server` | Generate a new migration after editing `schema.js` |
 
 ---

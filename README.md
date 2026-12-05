@@ -105,9 +105,9 @@ engine. If a Claude call fails, the app falls back to the local engine for that 
 
 ### 1. Prerequisites
 
-- **Node.js 22 LTS** (20.11+ works). Check with `node -v`. On Windows use the official installer from nodejs.org.
+- **Node.js 22.16+** (22 LTS recommended; 24 and 26 also work). Check with `node -v`. On Windows use the official installer from nodejs.org.
 - **Git**.
-- Nothing else: `better-sqlite3` ships prebuilt binaries for Windows, macOS and Linux on Node 20/22. If your platform has no prebuilt binary, npm compiles it, which needs Python 3 and a C++ toolchain (Windows: "Desktop development with C++" from Visual Studio Build Tools).
+- Nothing else. The database uses Node's built-in `node:sqlite`, so `npm install` compiles nothing: no Python, Visual Studio or C++ build tools are needed on Windows, macOS or Linux.
 
 ### 2. Install
 
@@ -397,7 +397,7 @@ career-hunts/
 - Emails shown in the app come only from the sheet or the companies' own pages. The app never guesses addresses.
 - The scraper only requests the careers URLs in the database, three at a time with delays, and identifies itself as a personal job tracker.
 - With Claude enabled, the job text and your resume text are sent to the Anthropic API for scoring and writing.
-- **Backup**: stop the app and copy `data/`, or run `sqlite3 data/jobs_tracker.db ".backup data/backup.db"` while it runs.
+- **Backup**: stop the app and copy `data/`, or, with the `sqlite3` CLI installed, run `sqlite3 data/jobs_tracker.db ".backup data/backup.db"` while it runs.
 
 ---
 
@@ -405,7 +405,8 @@ career-hunts/
 
 | Problem | Fix |
 |---|---|
-| `npm install` fails building `better-sqlite3` | Use Node 22 LTS (prebuilt binaries). Otherwise install Python 3 and a C++ toolchain. |
+| `npm install` fails with `node-gyp` / Visual Studio errors | You have an old checkout that still used `better-sqlite3`. Run `git pull`, delete `node_modules`, then `npm install` again. |
+| `No such built-in module: node:sqlite` or `setReturnArrays is not a function` | Upgrade Node to 22.16 or newer. |
 | Feed is empty | Check `data/import/` has both files, then `npm run db:seed`. |
 | "resume has not been uploaded" | Upload in **Settings**, or put `ai.pdf` / `sde.pdf` in `data/resumes/` and restart. |
 | A company always shows *Fetch error* | Open the careers URL in a browser. Fix it in **Companies**. JS-only portals need `SCRAPE_HEADLESS=true` + `npx playwright install chromium`. |

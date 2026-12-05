@@ -9,7 +9,7 @@
     "web"
   ],
   "engines": {
-    "node": ">=20.11"
+    "node": ">=22.16"
   },
   "scripts": {
     "dev": "concurrently -k -n api,web -c auto \"npm:dev:server\" \"npm:dev:web\"",

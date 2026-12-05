@@ -37,8 +37,8 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 - Row checkboxes for bulk *Mark seen*, *Mark applied* and *Export CSV*.
 
 **Apply studio** (slide-over with three tabs)
-1. **ATS Resume**: pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you edit the summary, and downloads a PDF and DOCX named like `Azam_Senior_AI_Engineer_Convo.pdf`.
-2. **Cover Letter**: 2–3 real achievements from the resume tied to the job's stack. Editable inline, PDF download, copy text.
+1. **ATS Resume**: pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you edit the summary, and downloads it as `Resume.pdf` / `Resume.docx` (kept on disk per job under `data/generated/<jobId>/`).
+2. **Cover Letter**: 2–3 real achievements from the resume tied to the job's stack. Editable inline, PDF download as `Cover letter.pdf`, copy text.
 3. **Outreach Email**: recipient from the company's HR email (preferred) or primary email, with an *Unverified* badge when the address was not seen on the company's site. Plain-English body under 110 words in 3 short paragraphs, with a live word count and banned-word check (no "delve", "thrilled", "leverage", ...). Copy, open in your mail app (`mailto:`), or send through SMTP with both PDFs attached.
 
 **Application Tracker**
@@ -347,7 +347,7 @@ All endpoints are under `/api` and return JSON.
 | `POST /studio/:jobId/cover-letter` · `PUT` `{ text }` | Generate / save cover letter |
 | `POST /studio/:jobId/email` · `PUT` `{ subject, body, recipientEmail }` | Generate / save email |
 | `POST /studio/:jobId/email/send` | Send via SMTP with attachments |
-| `GET /studio/:jobId/files/resume.pdf\|resume.docx\|cover-letter.pdf` | Downloads |
+| `GET /studio/:jobId/files/resume.pdf\|resume.docx\|cover-letter.pdf` | Downloads, saved as `Resume.pdf`, `Resume.docx`, `Cover letter.pdf` (SMTP attachments use the same names) |
 | `GET /resumes` · `GET /resumes/:kind` · `POST /resumes/:kind` (multipart `file`) | Base resumes |
 | `GET /companies` | Query: `q`, `status=active\|no_roles\|error\|unchecked`, `careers=yes\|no` |
 | `GET /companies/stats` | Counts |

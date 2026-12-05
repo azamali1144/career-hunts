@@ -87,8 +87,8 @@ function ResumeTab({ jobId, state, reload }) {
           </section>
 
           <section className="flex flex-wrap gap-2">
-            <a className="inline-flex h-10 items-center gap-1.5 rounded-md bg-ink px-3.5 text-sm font-medium text-bg" href={`${api.fileUrl(jobId, 'resume.pdf')}?t=${stamp}`}><Download className="size-4" />Download Tailored Resume (PDF)</a>
-            <a className="inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-card px-3.5 text-sm font-medium hover:border-ink" href={`${api.fileUrl(jobId, 'resume.docx')}?t=${stamp}`}><Download className="size-4" />DOCX</a>
+            <a className="inline-flex h-10 items-center gap-1.5 rounded-md bg-ink px-3.5 text-sm font-medium text-bg" href={`${api.fileUrl(jobId, 'resume.pdf')}?t=${stamp}`} download="Resume.pdf"><Download className="size-4" />Download Tailored Resume (PDF)</a>
+            <a className="inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-card px-3.5 text-sm font-medium hover:border-ink" href={`${api.fileUrl(jobId, 'resume.docx')}?t=${stamp}`} download="Resume.docx"><Download className="size-4" />DOCX</a>
             <a className="inline-flex h-10 items-center gap-1.5 rounded-md px-3 text-sm text-mut hover:text-ink" href={`${api.fileUrl(jobId, 'resume.pdf')}?t=${stamp}`} target="_blank" rel="noreferrer"><ExternalLink className="size-4" />Preview</a>
           </section>
         </>
@@ -125,7 +125,7 @@ function CoverLetterTab({ jobId, state, reload }) {
         <>
           <textarea className={cx(textareaCls, 'min-h-[420px] w-full font-[450]')} value={text} onChange={(e) => { setText(e.target.value); setDirty(true); }} aria-label="Cover letter text" />
           <div className="flex flex-wrap items-center gap-2">
-            <a className={cx('inline-flex h-10 items-center gap-1.5 rounded-md bg-ink px-3.5 text-sm font-medium text-bg', dirty && 'pointer-events-none opacity-50')} href={`${api.fileUrl(jobId, 'cover-letter.pdf')}?t=${stamp}`}><Download className="size-4" />Download Cover Letter (PDF)</a>
+            <a className={cx('inline-flex h-10 items-center gap-1.5 rounded-md bg-ink px-3.5 text-sm font-medium text-bg', dirty && 'pointer-events-none opacity-50')} href={`${api.fileUrl(jobId, 'cover-letter.pdf')}?t=${stamp}`} download="Cover letter.pdf"><Download className="size-4" />Download Cover Letter (PDF)</a>
             <Button onClick={() => copy(text, toast, 'Cover letter copied')}><Copy className="size-4" />Copy Text</Button>
             <span className="text-[13px] text-mut">{words} words{dirty ? ' · save to update the PDF' : ''}</span>
           </div>

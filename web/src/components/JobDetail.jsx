@@ -72,9 +72,9 @@ export function JobDetail({ jobId, onClose, onApply, onChanged }) {
             <h3 className="mb-1.5 text-sm font-medium">Saved artifacts</h3>
             {job.hasResume || job.hasCoverLetter ? (
               <div className="flex flex-wrap gap-2">
-                {job.hasResume && <a href={api.fileUrl(job.id, 'resume.pdf')} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-card px-3 text-[13.5px] hover:border-ink"><Download className="size-4" />Tailored resume (PDF){job.atsAfter != null && <span className="text-mut">· ATS {job.atsBefore}→{job.atsAfter}%</span>}</a>}
-                {job.hasResume && <a href={api.fileUrl(job.id, 'resume.docx')} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-card px-3 text-[13.5px] hover:border-ink"><Download className="size-4" />DOCX</a>}
-                {job.hasCoverLetter && <a href={api.fileUrl(job.id, 'cover-letter.pdf')} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-card px-3 text-[13.5px] hover:border-ink"><Download className="size-4" />Cover letter (PDF)</a>}
+                {job.hasResume && <a href={api.fileUrl(job.id, 'resume.pdf')} download="Resume.pdf" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-card px-3 text-[13.5px] hover:border-ink"><Download className="size-4" />Tailored resume (PDF){job.atsAfter != null && <span className="text-mut">· ATS {job.atsBefore}→{job.atsAfter}%</span>}</a>}
+                {job.hasResume && <a href={api.fileUrl(job.id, 'resume.docx')} download="Resume.docx" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-card px-3 text-[13.5px] hover:border-ink"><Download className="size-4" />DOCX</a>}
+                {job.hasCoverLetter && <a href={api.fileUrl(job.id, 'cover-letter.pdf')} download="Cover letter.pdf" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-card px-3 text-[13.5px] hover:border-ink"><Download className="size-4" />Cover letter (PDF)</a>}
               </div>
             ) : <p className="text-sm text-mut">Nothing generated yet. Use the Apply studio.</p>}
           </section>

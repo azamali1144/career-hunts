@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { Router } from 'express';
 import {
   studioState, tailorForJob, coverLetterForJob, saveCoverLetter, emailForJob, saveEmail, sendEmailForJob, ensureApplication,
@@ -31,13 +30,17 @@ studioRouter.post('/:jobId/email', async (req, res) => res.json(await emailForJo
 studioRouter.put('/:jobId/email', (req, res) => res.json(saveEmail(jobId(req), req.body || {})));
 studioRouter.post('/:jobId/email/send', async (req, res) => res.json(await sendEmailForJob(jobId(req))));
 
-/** Downloads: resume.pdf | resume.docx | cover-letter.pdf */
-const FILES = { 'resume.pdf': 'tailoredResumePath', 'resume.docx': 'tailoredResumeDocxPath', 'cover-letter.pdf': 'coverLetterPath' };
+/** Downloads: resume.pdf | resume.docx | cover-letter.pdf, always saved as Resume.pdf / Resume.docx / Cover letter.pdf */
+const FILES = {
+  'resume.pdf': ['tailoredResumePath', 'Resume.pdf'],
+  'resume.docx': ['tailoredResumeDocxPath', 'Resume.docx'],
+  'cover-letter.pdf': ['coverLetterPath', 'Cover letter.pdf'],
+};
 studioRouter.get('/:jobId/files/:name', (req, res) => {
-  const field = FILES[req.params.name];
+  const [field, downloadName] = FILES[req.params.name] || [];
   if (!field) throw httpError(404, 'Unknown file');
   const app = ensureApplication(jobId(req));
   const file = app[field];
   if (!file || !fs.existsSync(file)) throw httpError(404, 'Not generated yet');
-  res.download(file, path.basename(file), { headers: { 'cache-control': 'no-store' }, dotfiles: 'allow' });
+  res.download(file, downloadName, { headers: { 'cache-control': 'no-store' }, dotfiles: 'allow' });
 });

@@ -134,7 +134,9 @@ export async function sendEmailForJob(jobId) {
   const app = ensureApplication(jobId);
   if (!app.recipientEmail) throw httpError(400, 'No recipient email set.');
   if (!app.emailSubject || !app.emailBody) throw httpError(400, 'Generate or write the email first.');
-  const attachments = [app.tailoredResumePath, app.coverLetterPath].filter((p) => p && fs.existsSync(p)).map((p) => ({ filename: path.basename(p), path: p }));
+  const attachments = [[app.tailoredResumePath, 'Resume.pdf'], [app.coverLetterPath, 'Cover letter.pdf']]
+    .filter(([p]) => p && fs.existsSync(p))
+    .map(([p, filename]) => ({ filename, path: p }));
   await sendMail({ to: app.recipientEmail, subject: app.emailSubject, text: app.emailBody, attachments });
   const ts = nowIso();
   const updated = updateApp(app.id, {

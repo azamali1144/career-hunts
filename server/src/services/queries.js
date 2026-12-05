@@ -74,14 +74,14 @@ export function kpis() {
   return sqlite.prepare(`
     SELECT
       COUNT(*) AS total,
-      SUM(j.ingested_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')) AS newToday,
-      SUM(j.is_new) AS unseen,
-      SUM(COALESCE(a.status,'Pending') = 'Pending') AS pending,
-      SUM(COALESCE(a.status,'Pending') <> 'Pending') AS applied,
-      SUM(COALESCE(a.email_sent,0)) AS emailsSent,
-      SUM(a.status IN ('Interviewing','Technical Test')) AS interviews,
-      SUM(a.status = 'Offer') AS offers,
-      SUM(a.follow_up_date IS NOT NULL AND a.follow_up_date < date('now','localtime') AND a.status NOT IN ('Offer','Rejected')) AS overdue
+      COALESCE(SUM(j.ingested_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')), 0) AS newToday,
+      COALESCE(SUM(j.is_new), 0) AS unseen,
+      COALESCE(SUM(COALESCE(a.status,'Pending') = 'Pending'), 0) AS pending,
+      COALESCE(SUM(COALESCE(a.status,'Pending') <> 'Pending'), 0) AS applied,
+      COALESCE(SUM(COALESCE(a.email_sent,0)), 0) AS emailsSent,
+      COALESCE(SUM(a.status IN ('Interviewing','Technical Test')), 0) AS interviews,
+      COALESCE(SUM(a.status = 'Offer'), 0) AS offers,
+      COALESCE(SUM(a.follow_up_date IS NOT NULL AND a.follow_up_date < date('now','localtime') AND a.status NOT IN ('Offer','Rejected')), 0) AS overdue
     FROM jobs j LEFT JOIN applications a ON a.job_id = j.id
     WHERE j.is_active = 1`).get();
 }

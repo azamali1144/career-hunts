@@ -12,7 +12,7 @@ import { tailorResume } from './tailor.js';
 import { generateCoverLetter } from './coverLetter.js';
 import { generateEmail, lintEmail } from './email.js';
 import { renderResumePdf, renderResumeDocx, renderCoverLetterPdf } from './render.js';
-import { safeFilePart, titleCase } from './text.js';
+import { safeFilePart, titleCase, shortCompany } from './text.js';
 import { httpError } from '../routes/util.js';
 
 const AI_TITLE = /\b(ai|ml|machine learning|llm|genai|generative|nlp|data scien|deep learning|agentic|prompt)\b/i;
@@ -20,7 +20,7 @@ const AI_TITLE = /\b(ai|ml|machine learning|llm|genai|generative|nlp|data scien|
 export function getJob(jobId) {
   const row = db.select({ job: jobs, company: companies }).from(jobs).innerJoin(companies, eq(jobs.companyId, companies.id)).where(eq(jobs.id, jobId)).get();
   if (!row) throw httpError(404, 'Job not found');
-  return { ...row.job, companyName: row.company.name, company: row.company };
+  return { ...row.job, companyName: shortCompany(row.company.name), company: row.company };
 }
 
 export function ensureApplication(jobId) {
@@ -64,7 +64,7 @@ export async function tailorForJob(jobId, { kind, summary, headline } = {}) {
   if (headline) resume.headlines = [headline, ...resume.headlines.slice(1)];
 
   const name = applicantName(base);
-  const stem = `${lastName(name)}_${safeFilePart(job.title)}_${safeFilePart(job.companyName.split(/[|(]/)[0])}`;
+  const stem = `${lastName(name)}_${safeFilePart(job.title)}_${safeFilePart(job.companyName)}`;
   const pdf = await renderResumePdf(resume, path.join(jobDir(jobId), `${stem}.pdf`));
   const docx = await renderResumeDocx(resume, path.join(jobDir(jobId), `${stem}.docx`));
   const updated = updateApp(app.id, {
@@ -95,7 +95,7 @@ export async function saveCoverLetter(jobId, text, { quiet = false } = {}) {
   const app = ensureApplication(jobId);
   const { base } = loadBase(app.baseResume || defaultResumeKind(job));
   const name = applicantName(base);
-  const file = path.join(jobDir(jobId), `${lastName(name)}_Cover_Letter_${safeFilePart(job.companyName.split(/[|(]/)[0])}.pdf`);
+  const file = path.join(jobDir(jobId), `${lastName(name)}_Cover_Letter_${safeFilePart(job.companyName)}.pdf`);
   await renderCoverLetterPdf({ name, contact: base.contact, text }, file);
   const updated = updateApp(app.id, { coverLetterText: text, coverLetterPath: file });
   if (!quiet) logActivity({ jobId, applicationId: app.id, type: 'cover_letter', message: 'Edited cover letter' });

@@ -23,3 +23,10 @@ test('lintEmail flags buzzwords and length', () => {
   assert.ok(p.some((x) => x.includes('banned')));
   assert.ok(p.some((x) => x.includes('words')));
 });
+
+test('shortCompany drops legal suffixes', async () => {
+  const { shortCompany } = await import('../src/studio/text.js');
+  assert.equal(shortCompany('Emumba Private Limited'), 'Emumba');
+  assert.equal(shortCompany('Texinity Technologies (SMC - PVT) Ltd'), 'Texinity Technologies');
+  assert.equal(shortCompany('AlphaBOLD Pakistan Pvt Ltd - Islamabad'), 'AlphaBOLD Pakistan');
+});

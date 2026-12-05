@@ -44,3 +44,14 @@ export function findBannedWords(text = '') {
   const t = String(text).toLowerCase();
   return BANNED_WORDS.filter((w) => new RegExp(`(?<![a-z])${w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`).test(t));
 }
+
+/** "Emumba Private Limited" -> "Emumba", "AlphaBOLD Pakistan Pvt Ltd - Islamabad" -> "AlphaBOLD Pakistan". */
+export function shortCompany(name = '') {
+  let n = String(name).split(/\s[|–—-]\s(?![^(]*\))/)[0];
+  n = n.replace(/\((?:pvt|private|smc)[^)]*\)/gi, ' ')
+    .replace(/\b(?:private|pvt\.?|limited|ltd\.?|llc|inc\.?|smc|\(?smc-?\s?pvt\)?)(?=\s|$|\.)/gi, ' ')
+    .replace(/[,.\s]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return n || String(name).trim();
+}

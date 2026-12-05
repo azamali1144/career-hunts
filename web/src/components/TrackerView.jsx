@@ -5,9 +5,10 @@ import { STATUSES, STATUS_DOT } from '../lib/constants.js';
 import { ResumeTag, FitTag, ErrorNote, NewBadge, cx } from './ui.jsx';
 import { fmtDate, isOverdue } from '../lib/format.js';
 import { useToast } from '../lib/useToast.jsx';
+import { locParams } from '../lib/location.js';
 
 /** Kanban pipeline. Drag a card to another column (or use the detail panel) to change status. */
-export function TrackerView({ reloadKey, onOpen }) {
+export function TrackerView({ loc, reloadKey, onOpen }) {
   const [jobs, setJobs] = useState([]);
   const [error, setError] = useState(null);
   const [drag, setDrag] = useState(null);
@@ -15,8 +16,8 @@ export function TrackerView({ reloadKey, onOpen }) {
   const [hidePending, setHidePending] = useState(false);
   const toast = useToast();
 
-  const load = () => api.jobs({ sort: 'followup' }).then(setJobs).catch(setError);
-  useEffect(() => { load(); }, [reloadKey]);
+  const load = () => api.jobs({ sort: 'followup', ...locParams(loc) }).then(setJobs).catch(setError);
+  useEffect(() => { load(); }, [reloadKey, loc]);
 
   const move = async (job, status) => {
     if (!job || job.status === status) return;

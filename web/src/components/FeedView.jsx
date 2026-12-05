@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCheck, Download, Eye, Send, Trash2, Filter } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { KpiBar } from './KpiBar.jsx';
+import { PlaceStrip } from './LocationPicker.jsx';
 import { Filters } from './Filters.jsx';
 import { JobTable } from './JobTable.jsx';
 import { Button, ErrorNote } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
+import { locParams, groupKey } from '../lib/location.js';
 
-export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
+export function FeedView({ loc, setLoc, tree, preset, reloadKey, onApply, onOpen, bump }) {
   const [filters, setFilters] = useState({});
   const [kpiFilter, setKpiFilter] = useState({ key: null, filter: {} });
   const [sort, setSort] = useState('newest');
@@ -18,14 +20,19 @@ export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
   const [error, setError] = useState(null);
   const [recheck, setRecheck] = useState(null);
   const [busy, setBusy] = useState('');
+  const [grouped, setGrouped] = useState(() => localStorage.getItem('ch-group') !== 'off');
+  useEffect(() => { localStorage.setItem('ch-group', grouped ? 'on' : 'off'); }, [grouped]);
+  const canGroup = !loc?.area;
   const toast = useToast();
   useEffect(() => { if (preset) { setFilters({ q: preset.q }); setKpiFilter({ key: null, filter: {} }); } }, [preset]);
 
-  const params = useMemo(() => ({ ...filters, ...kpiFilter.filter, sort }), [filters, kpiFilter, sort]);
+  const where = useMemo(() => locParams(loc), [loc]);
+  // Grouped lists are sorted by place first so each section is contiguous; the chosen sort applies inside it.
+  const params = useMemo(() => ({ ...filters, ...kpiFilter.filter, ...where, sort }), [filters, kpiFilter, where, sort]);
 
   const load = useCallback(async () => {
     try {
-      const [j, k] = await Promise.all([api.jobs(params), api.kpis()]);
+      const [j, k] = await Promise.all([api.jobs(params), api.kpis(where)]);
       setJobs(j); setKpis(k); setError(null);
     } catch (e) { setError(e); } finally { setLoading(false); }
   }, [params]);
@@ -73,6 +80,7 @@ export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
 
   return (
     <div className="space-y-4">
+      <PlaceStrip tree={tree} sel={loc} setSel={setLoc} minItems={2} />
       <KpiBar kpis={kpis} active={kpiFilter.key} onPick={(key, filter) => setKpiFilter({ key, filter })} />
       <Filters filters={filters} setFilters={setFilters} sort={sort} setSort={setSort} count={jobs.length} />
       <div className="flex min-h-9 flex-wrap items-center gap-2">
@@ -89,6 +97,7 @@ export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
           <>
             <Button size="sm" variant="ghost" onClick={markAllSeen} disabled={!kpis?.unseen}><CheckCheck className="size-4" />Mark all as seen{kpis?.unseen ? ` (${kpis.unseen})` : ''}</Button>
             <a href={api.exportUrl(params)} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium hover:bg-sunk"><Download className="size-4" />Export view</a>
+            {canGroup && <label className="ml-auto flex items-center gap-2 text-[13px]"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} className="size-4 accent-[#ff4f00]" />Group by {loc?.city ? 'area' : loc?.country ? 'city' : 'location'}</label>}
             <Button size="sm" variant="ghost" onClick={() => runRecheck(false)} busy={busy === 'recheck'} title="Find roles that don't match your resumes"><Filter className="size-4" />Re-check feed</Button>
           </>
         )}
@@ -107,6 +116,7 @@ export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
       )}
       <ErrorNote error={error} />
       <JobTable
+        groupOf={canGroup && grouped ? (j) => groupKey(loc, j) : null}
         onDelete={remove}
         jobs={jobs}
         loading={loading}

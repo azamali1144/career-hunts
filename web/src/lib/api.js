@@ -25,7 +25,8 @@ const qs = (params = {}) => {
 
 export const api = {
   jobs: (params) => request('GET', `/api/jobs${qs(params)}`),
-  kpis: () => request('GET', '/api/jobs/kpis'),
+  kpis: (params) => request('GET', `/api/jobs/kpis${qs(params)}`),
+  locations: () => request('GET', '/api/locations'),
   job: (id) => request('GET', `/api/jobs/${id}`),
   exportUrl: (params) => `/api/jobs/export.csv${qs(params)}`,
   markSeen: (id) => request('PATCH', `/api/jobs/${id}/seen`, { isNew: false }),
@@ -46,12 +47,12 @@ export const api = {
   fileUrl: (id, name) => `/api/studio/${id}/files/${name}`,
 
   companies: (params) => request('GET', `/api/companies${qs(params)}`),
-  companyStats: () => request('GET', '/api/companies/stats'),
+  companyStats: (params) => request('GET', `/api/companies/stats${qs(params)}`),
   addCompany: (data) => request('POST', '/api/companies', data),
   updateCompany: (id, data) => request('PATCH', `/api/companies/${id}`, data),
   scrapeCompany: (id) => request('POST', `/api/companies/${id}/scrape`),
 
-  scrapeRun: () => request('POST', '/api/scrape/run', {}),
+  scrapeRun: (body = {}) => request('POST', '/api/scrape/run', body),
   scrapeStatus: () => request('GET', '/api/scrape/status'),
   scrapeLogs: () => request('GET', '/api/scrape/logs'),
   schedule: (body) => request('PUT', '/api/scrape/schedule', body),

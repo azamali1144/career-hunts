@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Plus, Pencil, RefreshCw, ExternalLink, Lock, LockOpen, Search, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Plus, Pencil, RefreshCw, ExternalLink, Lock, LockOpen, Search, ShieldCheck, AlertTriangle, MapPin } from 'lucide-react';
+import { PlaceStrip } from './LocationPicker.jsx';
+import { groupRows } from './JobTable.jsx';
+import { NONE, locParams, locLabel, groupKey } from '../lib/location.js';
 import { api } from '../lib/api.js';
 import { Button, Drawer, Field, inputCls, Pill, ErrorNote, Empty, cx } from './ui.jsx';
 import { relTime } from '../lib/format.js';
@@ -19,14 +22,16 @@ const FILTERS = [
   { value: 'unchecked', label: 'Not checked' },
 ];
 
-function CompanyForm({ company, onClose, onSaved }) {
-  const [f, setF] = useState(() => ({ name: '', website: '', careersUrl: '', hrEmail: '', primaryEmail: '', emailVerified: false, category: '', ...(company || {}) }));
+const real = (v) => (v && v !== NONE ? v : '');
+
+function CompanyForm({ company, loc, onClose, onSaved }) {
+  const [f, setF] = useState(() => ({ name: '', website: '', careersUrl: '', hrEmail: '', primaryEmail: '', emailVerified: false, category: '', address: '', country: real(loc?.country) || 'Pakistan', city: real(loc?.city), area: real(loc?.area), ...(company || {}) }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const save = async () => {
     setBusy(true); setError(null);
-    const body = { name: f.name, website: f.website || null, careersUrl: f.careersUrl || null, hrEmail: f.hrEmail || null, primaryEmail: f.primaryEmail || null, emailVerified: f.emailVerified, category: f.category || null };
+    const body = { name: f.name, website: f.website || null, careersUrl: f.careersUrl || null, hrEmail: f.hrEmail || null, primaryEmail: f.primaryEmail || null, emailVerified: f.emailVerified, category: f.category || null, address: f.address || null, country: f.country || null, city: f.city || null, area: f.area || null };
     try { company?.id ? await api.updateCompany(company.id, body) : await api.addCompany(body); onSaved(); } catch (e) { setError(e); } finally { setBusy(false); }
   };
   return (
@@ -41,12 +46,18 @@ function CompanyForm({ company, onClose, onSaved }) {
         <Field label="Primary email"><input className={inputCls} value={f.primaryEmail || ''} onChange={set('primaryEmail')} /></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!f.emailVerified} onChange={set('emailVerified')} className="size-4 accent-[#ff4f00]" />Primary email is published on the company's site</label>
         <Field label="Category"><input className={inputCls} value={f.category || ''} onChange={set('category')} /></Field>
+        <Field label="Address"><input className={inputCls} value={f.address || ''} onChange={set('address')} /></Field>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Country"><input className={inputCls} value={f.country || ''} onChange={set('country')} /></Field>
+          <Field label="City"><input className={inputCls} value={f.city || ''} onChange={set('city')} placeholder="Islamabad" /></Field>
+          <Field label="Area"><input className={inputCls} value={f.area || ''} onChange={set('area')} placeholder="Gulberg" /></Field>
+        </div>
       </div>
     </Drawer>
   );
 }
 
-export function CompaniesView({ reloadKey, onFilterJobs, syncing }) {
+export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs, syncing }) {
   const [rows, setRows] = useState([]);
   const [stats, setStats] = useState(null);
   const [q, setQ] = useState('');
@@ -55,10 +66,12 @@ export function CompaniesView({ reloadKey, onFilterJobs, syncing }) {
   const [edit, setEdit] = useState(null);
   const [error, setError] = useState(null);
   const toast = useToast();
+  const where = locParams(loc);
+  const groups = useMemo(() => groupRows(rows, loc?.area ? null : (c) => groupKey(loc, c)), [rows, loc]);
 
-  const load = () => Promise.all([api.companies({ q, status, careers: careersOnly ? 'yes' : undefined }), api.companyStats()])
+  const load = () => Promise.all([api.companies({ q, status, careers: careersOnly ? 'yes' : undefined, ...where }), api.companyStats(where)])
     .then(([r, s]) => { setRows(r); setStats(s); setError(null); }).catch(setError);
-  useEffect(() => { const t = setTimeout(load, q ? 200 : 0); return () => clearTimeout(t); }, [q, status, careersOnly, reloadKey]);
+  useEffect(() => { const t = setTimeout(load, q ? 200 : 0); return () => clearTimeout(t); }, [q, status, careersOnly, reloadKey, loc]);
 
   const scrape = async (c) => {
     try { await api.scrapeCompany(c.id); toast(`Syncing ${c.name}…`); } catch (e) { toast(e.message, 'error'); }
@@ -67,9 +80,10 @@ export function CompaniesView({ reloadKey, onFilterJobs, syncing }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
-        <h2 className="text-xl font-medium">Gulberg companies</h2>
+        <h2 className="text-xl font-medium">Companies in {locLabel(loc)}</h2>
         {stats && <span className="text-sm text-mut">{stats.total} companies · {stats.withCareers} careers pages · <b className="text-acc">{stats.active}</b> with matching roles · {stats.noRoles} without · {stats.error} errors</span>}
       </div>
+      <PlaceStrip tree={tree} sel={loc} setSel={setLoc} />
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative flex min-w-[220px] flex-1 items-center">
           <Search className="pointer-events-none absolute left-2.5 size-4 text-mut" aria-hidden />
@@ -89,7 +103,17 @@ export function CompaniesView({ reloadKey, onFilterJobs, syncing }) {
               <th className="px-3 py-2.5 font-medium">Company</th><th className="px-3 py-2.5 font-medium">Status</th><th className="px-3 py-2.5 font-medium">Careers page health</th><th className="px-3 py-2.5 font-medium">Emails</th><th className="px-3 py-2.5 font-medium">Last scraped</th><th className="px-3 py-2.5"><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody>
-              {rows.map((c) => {
+              {groups.map((g) => (
+              <Fragment key={g.key ?? 'all'}>
+              {g.key && (
+                <tr className="border-b border-line bg-sunk/70">
+                  <th colSpan={6} scope="rowgroup" className="px-3 py-2 text-left text-[13px] font-medium">
+                    <MapPin className="mr-1 inline size-3.5 align-[-2px] text-acc" aria-hidden />{g.key}
+                    <span className="ml-2 font-normal text-mut">{g.rows.length} compan{g.rows.length === 1 ? 'y' : 'ies'} · {g.rows.reduce((n, c) => n + c.jobCount, 0)} roles</span>
+                  </th>
+                </tr>
+              )}
+              {g.rows.map((c) => {
                 const st = STATUS[c.scrapeStatus];
                 return (
                   <tr key={c.id} className="border-b border-line align-top last:border-0 hover:bg-sunk/60">
@@ -133,11 +157,13 @@ export function CompaniesView({ reloadKey, onFilterJobs, syncing }) {
                   </tr>
                 );
               })}
+              </Fragment>
+              ))}
             </tbody>
           </table>
         )}
       </div>
-      {edit && <CompanyForm company={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); toast('Saved'); load(); }} />}
+      {edit && <CompanyForm company={edit} loc={loc} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); toast('Saved'); load(); bump?.(); }} />}
     </div>
   );
 }

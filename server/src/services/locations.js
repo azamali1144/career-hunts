@@ -93,12 +93,12 @@ export async function locationTree() {
     SELECT c.country, c.city, c.area,
       COUNT(DISTINCT c.id)::int AS companies,
       COUNT(DISTINCT c.id) FILTER (WHERE c.careers_url IS NOT NULL)::int AS "withCareers",
-      COUNT(DISTINCT c.id) FILTER (WHERE c.last_scraped_at IS NOT NULL)::int AS checked,
+      COUNT(DISTINCT c.id) FILTER (WHERE c.careers_url IS NOT NULL AND c.last_scraped_at IS NULL)::int AS unsynced,
       COUNT(j.id)::int AS jobs,
       COUNT(j.id) FILTER (WHERE j.is_new)::int AS "newJobs"
     FROM companies c LEFT JOIN jobs j ON j.company_id = c.id AND j.is_active
     GROUP BY c.country, c.city, c.area`);
-  const keys = ['companies', 'withCareers', 'checked', 'jobs', 'newJobs'];
+  const keys = ['companies', 'withCareers', 'unsynced', 'jobs', 'newJobs'];
   const blank = () => Object.fromEntries(keys.map((k) => [k, 0]));
   const add = (node, r) => { for (const k of keys) node[k] += r[k]; };
   const total = blank();

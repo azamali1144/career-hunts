@@ -1,10 +1,28 @@
-import { useState } from 'react';
-import { ExternalLink, Wand2, AlertCircle, Trash2 } from 'lucide-react';
+import { Fragment, useMemo, useState } from 'react';
+import { ExternalLink, Wand2, AlertCircle, Trash2, MapPin } from 'lucide-react';
+import { rowPlace } from '../lib/location.js';
 import { Button, NewBadge, ResumeTag, FitTag, StatusSelect, EmailPill, Empty, cx } from './ui.jsx';
 import { fmtDate, isOverdue } from '../lib/format.js';
 
-export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, loading }) {
+const LAST = /^(Other areas|Unknown city|No location)$/;
+
+/** Split rows into sections, keeping the list's own order inside each one. */
+export function groupRows(rows, groupOf) {
+  if (!groupOf) return [{ key: null, rows }];
+  const map = new Map();
+  for (const r of rows) {
+    const k = groupOf(r);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(r);
+  }
+  return [...map.entries()]
+    .map(([key, items]) => ({ key, rows: items }))
+    .sort((a, b) => LAST.test(a.key) - LAST.test(b.key) || b.rows.length - a.rows.length || a.key.localeCompare(b.key));
+}
+
+export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, loading, groupOf }) {
   const [confirmId, setConfirmId] = useState(null);
+  const groups = useMemo(() => groupRows(jobs, groupOf), [jobs, groupOf]);
   const allOn = jobs.length > 0 && jobs.every((j) => selected.has(j.id));
   const toggleAll = () => setSelected(allOn ? new Set() : new Set(jobs.map((j) => j.id)));
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -28,14 +46,24 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
           </tr>
         </thead>
         <tbody>
-          {jobs.map((j) => (
+          {groups.map((g) => (
+          <Fragment key={g.key ?? 'all'}>
+          {g.key && (
+            <tr className="border-b border-line bg-sunk/70">
+              <th colSpan={9} scope="rowgroup" className="px-3 py-2 text-left text-[13px] font-medium">
+                <MapPin className="mr-1 inline size-3.5 align-[-2px] text-acc" aria-hidden />{g.key}
+                <span className="ml-2 font-normal text-mut">{g.rows.length} role{g.rows.length === 1 ? '' : 's'}{g.rows.some((j) => j.isNew) ? ` · ${g.rows.filter((j) => j.isNew).length} new` : ''}</span>
+              </th>
+            </tr>
+          )}
+          {g.rows.map((j) => (
             <tr key={j.id} className={cx('border-b border-line last:border-0 align-top hover:bg-sunk/60', j.isNew && 'is-new', !j.isActive && 'opacity-60')}>
               <td className="px-3 py-3"><input type="checkbox" checked={selected.has(j.id)} onChange={() => toggle(j.id)} aria-label={`Select ${j.title}`} className="size-4 accent-[#ff4f00]" /></td>
               <td className="max-w-[340px] px-3 py-3">
                 <button onClick={() => onOpen(j)} className="text-left font-medium hover:underline">
                   {j.title}{j.isNew && <NewBadge />}
                 </button>
-                <div className="text-[13px] font-semibold">{j.company}</div>
+                <div className="text-[13px] font-semibold">{j.company}{!groupOf && (j.area || j.city) && <span className="ml-1.5 text-[12px] font-normal text-mut"><MapPin className="mr-0.5 inline size-3 align-[-1px]" aria-hidden />{rowPlace(j)}</span>}</div>
                 <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mut">
                   <span>Ingested {fmtDate(j.ingestedAt)}</span>
                   {j.followUpDate && (
@@ -72,6 +100,8 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
                 </div>
               </td>
             </tr>
+          ))}
+          </Fragment>
           ))}
         </tbody>
       </table>

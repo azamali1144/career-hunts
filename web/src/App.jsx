@@ -10,6 +10,7 @@ import { SettingsDrawer } from './components/SettingsDrawer.jsx';
 import { ToastProvider, useToast } from './lib/useToast.jsx';
 import { useScrape } from './lib/useScrape.js';
 import { api } from './lib/api.js';
+import { useLocationSel, locParams, findNode } from './lib/location.js';
 
 function useTheme() {
   const [theme, setTheme] = useState(() => localStorage.getItem('ch-theme') || 'system');
@@ -33,12 +34,18 @@ function Shell() {
   const [health, setHealth] = useState({ smtp: false });
   const [companyCount, setCompanyCount] = useState(null);
   const [feedPreset, setFeedPreset] = useState(null);
+  const [loc, setLoc] = useLocationSel();
+  const [tree, setTree] = useState(null);
   const toast = useToast();
 
   const bump = useCallback(() => setReloadKey((k) => k + 1), []);
   const setView = (v) => { setViewState(v); history.replaceState(null, '', `#${v}`); };
   useEffect(() => { const f = () => setViewState(viewFromHash()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
-  useEffect(() => { fetch('/api/health').then((r) => r.json()).then(setHealth).catch(() => {}); api.companyStats().then((s) => setCompanyCount(s.total)).catch(() => {}); }, []);
+  useEffect(() => { fetch('/api/health').then((r) => r.json()).then(setHealth).catch(() => {}); }, []);
+  useEffect(() => { api.locations().then(setTree).catch(() => {}); }, [reloadKey]);
+  // A saved location that no longer exists (e.g. after a reset) falls back to everywhere.
+  useEffect(() => { if (tree && !findNode(tree, loc)) setLoc({}); }, [tree]);
+  useEffect(() => { setCompanyCount(findNode(tree, loc)?.companies ?? null); }, [tree, loc]);
 
   const { state: scrape, events } = useScrape((e) => {
     toast(`Sync finished: ${e.newJobs} new role(s), ${e.errors} error(s)`);
@@ -48,7 +55,7 @@ function Shell() {
   const startSync = async () => {
     setSyncOpen(true);
     if (scrape?.running) return;
-    try { await api.scrapeRun(); } catch (e) { toast(e.message, 'error'); }
+    try { await api.scrapeRun(locParams(loc)); } catch (e) { toast(e.message, 'error'); }
   };
 
   return (
@@ -63,11 +70,14 @@ function Shell() {
         theme={theme}
         setTheme={setTheme}
         companyCount={companyCount}
+        tree={tree}
+        loc={loc}
+        setLoc={setLoc}
       />
       <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6">
-        {view === 'feed' && <FeedView preset={feedPreset} reloadKey={reloadKey} onApply={(j) => setApplyId(j.id)} onOpen={(j) => setDetailId(j.id)} bump={bump} />}
-        {view === 'tracker' && <TrackerView reloadKey={reloadKey} onOpen={(j) => setDetailId(j.id)} />}
-        {view === 'companies' && <CompaniesView reloadKey={reloadKey} syncing={Boolean(scrape?.running)} onFilterJobs={(c) => { setFeedPreset({ q: c.name, t: Date.now() }); setView('feed'); }} />}
+        {view === 'feed' && <FeedView loc={loc} setLoc={setLoc} tree={tree} preset={feedPreset} reloadKey={reloadKey} onApply={(j) => setApplyId(j.id)} onOpen={(j) => setDetailId(j.id)} bump={bump} />}
+        {view === 'tracker' && <TrackerView loc={loc} reloadKey={reloadKey} onOpen={(j) => setDetailId(j.id)} />}
+        {view === 'companies' && <CompaniesView loc={loc} setLoc={setLoc} tree={tree} bump={bump} reloadKey={reloadKey} syncing={Boolean(scrape?.running)} onFilterJobs={(c) => { setFeedPreset({ q: c.name, t: Date.now() }); setView('feed'); }} />}
       </main>
       <ApplyStudio jobId={applyId} onClose={() => setApplyId(null)} onChanged={bump} smtp={health.smtp} />
       <JobDetail jobId={detailId} onClose={() => setDetailId(null)} onApply={(j) => { setDetailId(null); setApplyId(j.id); }} onChanged={bump} />

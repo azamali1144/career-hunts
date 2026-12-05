@@ -1,11 +1,11 @@
 # Career Hunts
 
 A local-first job desk for software roles at Gulberg (Islamabad) companies. It keeps every
-company's careers page, every matching role and every application in one SQLite database,
+company's careers page, every matching role and every application in one PostgreSQL database,
 re-checks the careers pages on a schedule, and gives each job an **Apply studio** that produces
 an ATS-tailored resume, a cover letter and a short outreach email.
 
-![stack](https://img.shields.io/badge/node-22-339933) ![db](https://img.shields.io/badge/db-SQLite-003b57) ![ui](https://img.shields.io/badge/ui-React%20%2B%20Tailwind-0ea5e9)
+![stack](https://img.shields.io/badge/node-22-339933) ![db](https://img.shields.io/badge/db-PostgreSQL-336791) ![ui](https://img.shields.io/badge/ui-React%20%2B%20Tailwind-0ea5e9)
 
 ---
 
@@ -37,7 +37,7 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 - Row checkboxes for bulk *Mark seen*, *Mark applied* and *Export CSV*.
 
 **Apply studio** (slide-over with three tabs)
-1. **ATS Resume**: keeps the look of the base resume it came from (the sans-serif AI/ML layout with bold keywords, or the serif Senior SDE layout with navy small caps, shaded section bars and page headers; fonts, colours and bold phrases are read from the base PDF). It pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you edit the summary, and downloads it as `Resume.pdf` / `Resume.docx` (kept on disk per job under `data/generated/<jobId>/`).
+1. **ATS Resume**: keeps the look of the base resume it came from (the sans-serif AI/ML layout with bold keywords, or the serif Senior SDE layout with navy small caps, shaded section bars and page headers; fonts, colours and bold phrases are read from the base PDF). It pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you edit the summary, and downloads it as `Resume.pdf` / `Resume.docx` (stored in the database with the application).
 2. **Cover Letter**: a formal one-page letter with a centered name, address and phone/email header, a blue block with your name, current position and current company, an opening, a paragraph on your current role and matching experience, three real achievements from the resume as bullets, a closing and sign-off. No date. Set your address, current position and current company (as `Company, City`) in Settings → Cover letter details (or `APPLICANT_ADDRESS` / `APPLICANT_POSITION` / `APPLICANT_COMPANY` in `.env`); they stay in your local database. Editable inline (lines starting with `•` become bullets), PDF download as `Cover letter.pdf`, copy text.
 3. **Outreach Email**: recipient from the company's HR email (preferred) or primary email, with an *Unverified* badge when the address was not seen on the company's site. Plain-English body under 110 words in 3 short paragraphs, with a live word count and banned-word check (no "delve", "thrilled", "leverage", ...). Copy, open in your mail app (`mailto:`), or send through SMTP with both PDFs attached.
 
@@ -83,7 +83,8 @@ the resume is rejected.
 │  db/          Drizzle ORM schema + migrations + seed importers                          │
 └─────────────────────────────┬───────────────────────────────────────────────────────────┘
                               ▼
-               data/jobs_tracker.db  ·  data/resumes/*.pdf  ·  data/generated/<jobId>/*
+                     PostgreSQL (DATABASE_URL): every table, the base resume PDFs
+                     and every generated PDF/DOCX (bytea). Nothing is written to disk.
 ```
 
 **Database tables** (`server/src/db/schema.js`)
@@ -91,11 +92,13 @@ the resume is rejected.
 | Table | Purpose |
 |---|---|
 | `companies` | name, website, `careers_url`, `primary_email`, `email_verified`, `hr_email`, `last_scraped_at`, `scrape_status` (`active`/`no_roles`/`error`), `status_note`, HTTP/SSL health, ATS type |
-| `jobs` | `company_id`, `title`, `tech_stack`, `matched_resume`, `fit_score`, `fit_reasoning`, `location`, `work_mode`, `job_url`, `job_description_raw`, `is_new`, `is_active`, `ingested_at`, `updated_at` |
-| `applications` | `job_id`, `status`, `email_sent`, `email_sent_at`, `recipient_email`, `tailored_resume_path`, `cover_letter_path`, `email_subject`, `email_body`, `applied_at`, `follow_up_date`, `notes`, ATS scores |
+| `jobs` | `company_id`, `title`, `title_key` + `canonical_url` (duplicate keys, unique per company), `tech_stack`, `matched_resume`, `fit_score`, `fit_reasoning`, `location`, `work_mode`, `job_url`, `job_description_raw`, `is_new`, `is_active`, `ingested_at`, `updated_at` |
+| `applications` | `job_id`, `status`, `email_sent`, `email_sent_at`, `recipient_email`, `email_subject`, `email_body`, `applied_at`, `follow_up_date`, `notes`, ATS scores |
+| `documents` | generated files per application (`resume_pdf`, `resume_docx`, `cover_letter_pdf`) stored as `bytea` |
+| `job_blocklist` | roles you deleted or applied to; a sync never ingests these again |
 | `scrape_logs` | `run_at`, `companies_checked`, `new_jobs_found`, `errors_count`, `summary_json` |
 | `activity` | timeline events per job/application |
-| `resumes` | the two base resumes (extracted text and line layout) |
+| `resumes` | the two base resume PDFs (`bytea`) with their extracted text and line layout |
 | `settings` | cron expression, schedule on/off, seed time |
 
 **AI is optional.** With `ANTHROPIC_API_KEY` set, fit scoring, resume tailoring, cover letters and emails use Claude
@@ -110,7 +113,46 @@ engine. If a Claude call fails, the app falls back to the local engine for that 
 
 - **Node.js 22.16+** (22 LTS recommended; 24 and 26 also work). Check with `node -v`. On Windows use the official installer from nodejs.org.
 - **Git**.
-- Nothing else. The database uses Node's built-in `node:sqlite`, so `npm install` compiles nothing: no Python, Visual Studio or C++ build tools are needed on Windows, macOS or Linux.
+- **PostgreSQL 14+** (17 recommended), either installed locally or run with Docker. See [Database](#database-postgresql) below.
+- Nothing has to compile: the PostgreSQL driver (`pg`) is pure JavaScript, so no Python or Visual Studio build tools are needed.
+
+### Database (PostgreSQL)
+
+All data lives in PostgreSQL: companies, jobs, applications, the timeline, settings, your two base resume PDFs and
+every generated resume and cover letter. Point the app at it with `DATABASE_URL` in `.env`.
+
+**Windows, with the installer (no Docker):**
+
+1. Download PostgreSQL 17 for Windows from <https://www.postgresql.org/download/windows/> (EDB installer) and run it. Keep port `5432`, set a password for the `postgres` user, and untick Stack Builder at the end.
+2. Open **SQL Shell (psql)** from the Start menu, press Enter through the prompts, type that password, then run:
+   ```sql
+   CREATE USER career WITH PASSWORD 'career';
+   CREATE DATABASE career_hunts OWNER career;
+   ```
+3. In `.env`: `DATABASE_URL=postgres://career:career@localhost:5432/career_hunts`
+
+**Any OS, with Docker** (Docker Desktop on Windows):
+
+```bash
+docker compose up -d db        # starts only PostgreSQL, on 127.0.0.1:5432, data in the "pgdata" volume
+```
+
+The default `DATABASE_URL` in `.env.example` already matches this container.
+
+**macOS**: `brew install postgresql@17 && brew services start postgresql@17`, then create the user and database as above.
+
+The tables are created by `npm run db:migrate` (also run automatically when the server starts).
+
+**Moving from the old SQLite version** (your statuses, notes, follow-ups, emails and generated files are kept):
+
+```bash
+git pull && npm install
+npm run db:migrate
+npm run db:import-sqlite              # reads data/jobs_tracker.db (+ data/generated, data/resumes)
+# if the server already seeded PostgreSQL: npm run db:import-sqlite -- --replace
+```
+
+After that the SQLite file, `data/generated/` and `data/resumes/` are no longer used; keep them as a backup or delete them.
 
 ### 2. Install
 
@@ -126,11 +168,11 @@ cp .env.example .env            # Windows PowerShell: Copy-Item .env.example .en
 ```
 data/import/Gulberg_Matching_Jobs.html                    # the matching-jobs report
 data/import/Gulberg_Companies_With_Careers_page.xlsx      # the companies sheet (any .xlsx name works)
-data/resumes/ai.pdf                                        # Azam_Resume.pdf  (AI/ML)
-data/resumes/sde.pdf                                       # Resume.pdf       (Senior SDE)
 ```
 
-The resumes can also be uploaded later from **Settings** in the app.
+Upload the two base resumes from **Settings** in the app (they are stored in the database). As a shortcut for the first
+setup, `data/resumes/ai.pdf` and `data/resumes/sde.pdf` are imported into the database once on start if it has none yet.
+The import files are only read by the seed.
 
 ### 4. Create and seed the database
 
@@ -140,7 +182,7 @@ npm run db:seed
 # Seed complete: {"sheetRows":322,"companies":321,"jobsInserted":47,"noMatch":66,...}
 ```
 
-The seed is idempotent (run it again and nothing is duplicated). The server also seeds automatically on first boot
+The seed is idempotent (run it again and nothing is duplicated). It needs PostgreSQL running and `DATABASE_URL` set. The server also seeds automatically on first boot
 when the database is empty and the import files are present. Add `-- --mark-new` to flag the imported jobs as NEW:
 `npm run db:seed -- --mark-new`.
 
@@ -193,7 +235,8 @@ Restart the server after changing `.env`.
 | `PORT` | `4000` | HTTP port |
 | `HOST` | `127.0.0.1` | Bind address. `127.0.0.1` keeps the app private to your computer; `0.0.0.0` for Docker/servers |
 | `APP_PASSWORD` | empty | When set, every request needs HTTP Basic auth (any username, this password). **Set it before exposing the app.** |
-| `DATA_DIR` | `./data` | Database, resumes, imports and generated files |
+| `DATABASE_URL` | `postgres://career:career@localhost:5432/career_hunts` | PostgreSQL connection string; all data is stored there |
+| `DATA_DIR` | `./data` | One-time inputs only: seed files (`import/`) and the old SQLite file for `db:import-sqlite` |
 | `SCRAPE_CRON` | `0 */12 * * *` | Default sync schedule. The value saved in Settings overrides it |
 | `SCRAPE_CONCURRENCY` | `3` | Parallel careers-page requests |
 | `SCRAPE_TIMEOUT_MS` | `20000` | Per-request timeout |
@@ -229,9 +272,10 @@ Run from the repository root.
 | `npm start` | Build the SPA, then serve API + SPA on `PORT` |
 | `npm run serve` | Serve without rebuilding |
 | `npm run build` | Build `web/dist` |
-| `npm run db:migrate` | Create/upgrade `data/jobs_tracker.db` |
+| `npm run db:migrate` | Create/upgrade the PostgreSQL tables |
 | `npm run db:seed` | Import the HTML report and the companies sheet (idempotent) |
-| `npm run db:reset` | Delete the database file (then migrate + seed again) |
+| `npm run db:import-sqlite` | One-time copy of the old SQLite database into PostgreSQL (`-- --replace` to empty PostgreSQL first) |
+| `npm run db:reset -- --yes` | Drop every table (then migrate + seed again) |
 | `npm run scrape` | One sync from the terminal with a live log |
 | `npm run scrape -- 27 84` | Sync only company ids 27 and 84 |
 | `npm run jobs:recheck` | Remove roles that don't fit your resumes (`-- --dry` to only list them) |
@@ -242,27 +286,28 @@ Run from the repository root.
 
 ## Deployment
 
-The app is a single Node process with a SQLite file, so any host with a **persistent disk** works. It is a personal
+The app is a single Node process plus a PostgreSQL database, so any host that can run both works (or use a managed
+PostgreSQL such as Neon, Supabase, Railway or RDS and set `DATABASE_URL`). It is a personal
 tool: keep it bound to localhost, or set `APP_PASSWORD` and use HTTPS when it is reachable from the internet.
 
 ### Option A: Docker Compose (any VPS or your PC)
 
 ```bash
-cp .env.example .env               # fill in what you need; set APP_PASSWORD if exposing
-mkdir -p data/import data/resumes  # copy the import files and resumes here
-docker compose up -d --build
+cp .env.example .env               # fill in what you need; set APP_PASSWORD and POSTGRES_PASSWORD if exposing
+mkdir -p data/import               # copy the import files here (read once by the first-boot seed)
+docker compose up -d --build       # starts PostgreSQL ("db") and the app
 docker compose logs -f
 ```
 
 - App: <http://localhost:4000>. The compose file publishes the port on `127.0.0.1` only; remove that prefix to expose it on the network (after setting `APP_PASSWORD`).
-- Data lives in `./data` on the host (`/data` in the container). The database is created and seeded on first start.
+- All data lives in PostgreSQL, in the `pgdata` Docker volume. The tables are created and seeded on first start. `./data` is mounted read-only for the seed files and the one-time SQLite import (`docker compose exec career-hunts npm run db:import-sqlite --workspace server`).
 - Update: `git pull && docker compose up -d --build`.
 
 Plain Docker:
 
 ```bash
 docker build -t career-hunts .
-docker run -d --name career-hunts -p 127.0.0.1:4000:4000 --env-file .env -v "$PWD/data:/data" career-hunts
+docker run -d --name career-hunts -p 127.0.0.1:4000:4000 --env-file .env -e DATABASE_URL=postgres://user:pass@host:5432/career_hunts career-hunts
 ```
 
 The image does not include Chromium. For JS-rendered portals, run outside Docker with `SCRAPE_HEADLESS=true`, or extend
@@ -273,14 +318,15 @@ the image with `npx playwright install --with-deps chromium`.
 ```bash
 # 1. Node 22 + tools
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt-get install -y nodejs nginx
+sudo apt-get install -y nodejs nginx postgresql
+sudo -u postgres psql -c "CREATE USER career WITH PASSWORD 'change-me';" -c "CREATE DATABASE career_hunts OWNER career;"
 sudo npm i -g pm2
 
 # 2. App
 git clone https://github.com/azamali1144/career-hunts.git && cd career-hunts
 npm ci
-cp .env.example .env && nano .env      # HOST=127.0.0.1, APP_PASSWORD=..., keys...
-# copy data/import/* and data/resumes/* (scp/rsync)
+cp .env.example .env && nano .env      # DATABASE_URL, HOST=127.0.0.1, APP_PASSWORD=..., keys...
+# copy data/import/* (scp/rsync)
 npm run db:migrate && npm run db:seed
 npm run build
 
@@ -314,10 +360,9 @@ sudo apt-get install -y certbot python3-certbot-nginx && sudo certbot --nginx -d
 
 ### Option C: Railway / Render / Fly.io
 
-Deploy the Dockerfile and attach a **persistent volume** mounted at `/data` (without a volume the database is lost on
-every deploy). Set the environment variables in the dashboard, including `HOST=0.0.0.0` and `APP_PASSWORD`. Upload the
-import files and resumes to the volume, or upload the resumes from **Settings** and run `npm run db:seed` from a shell
-on the instance.
+Deploy the Dockerfile, add the platform's PostgreSQL (or any managed PostgreSQL) and set `DATABASE_URL` to it. No
+volume is needed: everything is in the database. Set `HOST=0.0.0.0` and `APP_PASSWORD` too. Upload the resumes from
+**Settings**; to seed, copy the import files to the instance and run `npm run db:seed` from a shell.
 
 ### Option D: Windows, always on
 
@@ -370,12 +415,12 @@ All endpoints are under `/api` and return JSON.
 ```
 career-hunts/
 ├── server/
-│   ├── drizzle/                 SQL migrations (generated by drizzle-kit)
+│   ├── drizzle/                 PostgreSQL migrations (generated by drizzle-kit)
 │   ├── src/
 │   │   ├── index.js             boot: migrate → first-boot seed → resumes → cron → HTTP
 │   │   ├── app.js               Express app, optional Basic auth, static SPA
 │   │   ├── config.js            env + paths
-│   │   ├── db/                  schema, client, migrate, seed, importers (HTML + XLSX)
+│   │   ├── db/                  schema, pg client, migrate, seed, importers (HTML + XLSX), SQLite import
 │   │   ├── routes/              REST endpoints
 │   │   ├── scraper/             fetcher, ATS adapters, run loop, scheduler, CLI
 │   │   ├── services/            fit scoring, keywords, resumes, queries, mailer, Claude client
@@ -383,7 +428,7 @@ career-hunts/
 │   └── test/                    node:test unit tests
 ├── web/
 │   └── src/                     React app (components/, lib/)
-├── data/                        runtime data (git-ignored)
+├── data/                        one-time inputs: seed files, old SQLite file (git-ignored)
 ├── Dockerfile · docker-compose.yml
 └── .env.example
 ```
@@ -398,11 +443,11 @@ career-hunts/
 
 ## Data, privacy and backups
 
-- Your resumes, the company sheet, the database and every generated document stay in `data/`, which git ignores.
+- Your resumes, applications and every generated document live in your PostgreSQL database; the seed files stay in `data/`, which git ignores.
 - Emails shown in the app come only from the sheet or the companies' own pages. The app never guesses addresses.
 - The scraper only requests the careers URLs in the database, three at a time with delays, and identifies itself as a personal job tracker.
 - With Claude enabled, the job text and your resume text are sent to the Anthropic API for scoring and writing.
-- **Backup**: stop the app and copy `data/`, or, with the `sqlite3` CLI installed, run `sqlite3 data/jobs_tracker.db ".backup data/backup.db"` while it runs.
+- **Backup**: `pg_dump -Fc "$DATABASE_URL" -f career-hunts.dump` (restore with `pg_restore -d "$DATABASE_URL" --clean career-hunts.dump`). With compose: `docker compose exec db pg_dump -U career -Fc career_hunts > career-hunts.dump`.
 
 ---
 
@@ -410,10 +455,12 @@ career-hunts/
 
 | Problem | Fix |
 |---|---|
-| `npm install` fails with `node-gyp` / Visual Studio errors | You have an old checkout that still used `better-sqlite3`. Run `git pull`, delete `node_modules`, then `npm install` again. |
-| `No such built-in module: node:sqlite` or `setReturnArrays is not a function` | Upgrade Node to 22.16 or newer. |
+| `[db] Could not connect to PostgreSQL` / `ECONNREFUSED 127.0.0.1:5432` | PostgreSQL isn't running or `DATABASE_URL` is wrong. Windows: start the `postgresql-x64-17` service (services.msc). Docker: `docker compose up -d db`. |
+| `password authentication failed for user "career"` | The user/password in `DATABASE_URL` doesn't match the one you created in psql. |
+| `database "career_hunts" does not exist` | Run the `CREATE DATABASE` step in [Database](#database-postgresql). |
+| `npm install` fails with `node-gyp` / Visual Studio errors | You have an old checkout. Run `git pull`, delete `node_modules`, then `npm install` again. |
 | Feed is empty | Check `data/import/` has both files, then `npm run db:seed`. |
-| "resume has not been uploaded" | Upload in **Settings**, or put `ai.pdf` / `sde.pdf` in `data/resumes/` and restart. |
+| "resume has not been uploaded" | Upload in **Settings** (stored in the database). |
 | A company always shows *Fetch error* | Open the careers URL in a browser. Fix it in **Companies**. JS-only portals need `SCRAPE_HEADLESS=true` + `npx playwright install chromium`. |
 | SMTP "Invalid login" | Gmail needs 2-Step Verification and an App Password. |
 | Sync drawer does not update behind Nginx | Add `proxy_buffering off;` (see Nginx config above). |

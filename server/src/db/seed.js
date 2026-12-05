@@ -1,5 +1,6 @@
+import { pathToFileURL } from 'node:url';
 import { eq } from 'drizzle-orm';
-import { db, sqlite, migrate, nowIso } from './client.js';
+import { db, one, q1, migrate, nowIso, closeDb } from './client.js';
 import { companies, settings } from './schema.js';
 import { config } from '../config.js';
 import { parseMatchingJobsHtml, parseCompaniesXlsx, findImportFiles } from './importers.js';
@@ -11,8 +12,8 @@ import { upsertJob } from '../services/jobs.js';
 const RESUME_LABEL = { AI: 'the AI/ML resume', SDE: 'the Senior SDE resume', Both: 'both resumes' };
 
 /** Builds an index so report rows (cleaned names) can be matched to sheet rows. */
-function companyIndex() {
-  const all = db.select().from(companies).all();
+async function companyIndex(tx) {
+  const all = await tx.select().from(companies);
   const byName = new Map();
   const byHost = new Map();
   for (const c of all) {
@@ -41,8 +42,9 @@ function companyIndex() {
   };
 }
 
-function upsertCompany(row, source) {
-  const existing = db.select().from(companies).where(eq(companies.name, row.name)).get();
+async function upsertCompany(tx, row, source) {
+  row = { ...row, nameKey: normalizeCompanyName(row.name) };
+  const existing = await one(tx.select().from(companies).where(eq(companies.name, row.name)));
   if (existing) {
     // Merge duplicates: keep existing values, fill blanks.
     const patch = {};
@@ -50,11 +52,11 @@ function upsertCompany(row, source) {
       if (v != null && v !== '' && (existing[k] == null || existing[k] === '')) patch[k] = v;
     }
     if (Object.keys(patch).length) {
-      db.update(companies).set({ ...patch, updatedAt: nowIso() }).where(eq(companies.id, existing.id)).run();
+      await tx.update(companies).set({ ...patch, updatedAt: nowIso() }).where(eq(companies.id, existing.id));
     }
     return { ...existing, ...patch };
   }
-  return db.insert(companies).values({ ...row, source }).returning().get();
+  return one(tx.insert(companies).values({ ...row, source }).returning());
 }
 
 export async function seed({ markNew = false, log = console.log } = {}) {
@@ -75,9 +77,9 @@ export async function seed({ markNew = false, log = console.log } = {}) {
   let report = { jobs: [], noMatch: [] };
   if (html) report = parseMatchingJobsHtml(html);
 
-  sqlite.transaction(() => {
+  await db.transaction(async (tx) => {
     for (const r of sheet) {
-      upsertCompany({
+      await upsertCompany(tx, {
         name: isPlaceholderName(r.name) ? nameFromWebsite(r.website) || r.name : r.name,
         website: r.website,
         careersUrl: r.careersUrl,
@@ -93,11 +95,11 @@ export async function seed({ markNew = false, log = console.log } = {}) {
       }, 'sheet');
     }
 
-    const idx = companyIndex();
-    const resolveCompany = (name, careers, extra = {}) => {
+    const idx = await companyIndex(tx);
+    const resolveCompany = async (name, careers, extra = {}) => {
       let c = idx.find(name, careers);
       if (!c) {
-        c = upsertCompany({ name, careersUrl: normalizeUrl(careers), ...extra }, 'report');
+        c = await upsertCompany(tx, { name, careersUrl: normalizeUrl(careers), ...extra }, 'report');
         idx.add(c);
         stats.createdFromReport += 1;
       }
@@ -105,7 +107,7 @@ export async function seed({ markNew = false, log = console.log } = {}) {
     };
 
     for (const j of report.jobs) {
-      const c = resolveCompany(j.c, j.careers || j.job);
+      const c = await resolveCompany(j.c, j.careers || j.job);
       const patch = { scrapeStatus: 'active', lastScrapedAt: '2026-12-05T04:20:00.000Z' };
       if (!c.careersUrl && normalizeUrl(j.careers)) patch.careersUrl = normalizeUrl(j.careers);
       if (!c.hrEmail && j.hr) patch.hrEmail = j.hr;
@@ -113,14 +115,14 @@ export async function seed({ markNew = false, log = console.log } = {}) {
         patch.primaryEmail = j.pe;
         patch.emailVerified = Boolean(j.pev);
       }
-      db.update(companies).set(patch).where(eq(companies.id, c.id)).run();
+      await tx.update(companies).set(patch).where(eq(companies.id, c.id));
 
       const reasoning = [
         `Matched to ${RESUME_LABEL[j.m] || j.m} on ${j.stack}.`,
         j.note ? `Caveat: ${j.note}.` : null,
       ].filter(Boolean).join(' ');
-      if (isDismissed(c.id, j.title)) continue;
-      const { created } = upsertJob({
+      if (await isDismissed(c, j.title, j.job)) continue;
+      const { created } = await upsertJob({
         companyId: c.id,
         title: j.title,
         techStack: j.stack,
@@ -131,32 +133,32 @@ export async function seed({ markNew = false, log = console.log } = {}) {
         workMode: detectWorkMode(j.loc),
         jobUrl: j.job,
         ingestedAt: '2026-12-05T04:20:00.000Z',
-      }, { markNew, source: 'Gulberg_Matching_Jobs.html' });
+      }, { markNew, source: 'Gulberg_Matching_Jobs.html', tx });
       if (created) stats.jobsInserted += 1; else stats.jobsExisting += 1;
     }
 
     for (const n of report.noMatch) {
-      const c = resolveCompany(n.c, n.careers);
+      const c = await resolveCompany(n.c, n.careers);
       const patch = { scrapeStatus: 'no_roles', statusNote: n.why, lastScrapedAt: '2026-12-05T04:20:00.000Z' };
       if (!c.careersUrl && normalizeUrl(n.careers)) patch.careersUrl = normalizeUrl(n.careers);
-      db.update(companies).set(patch).where(eq(companies.id, c.id)).run();
+      await tx.update(companies).set(patch).where(eq(companies.id, c.id));
       stats.noMatch += 1;
     }
 
-    db.insert(settings).values({ key: 'seeded_at', value: nowIso() })
-      .onConflictDoUpdate({ target: settings.key, set: { value: nowIso() } }).run();
-  })();
+    await tx.insert(settings).values({ key: 'seeded_at', value: nowIso() })
+      .onConflictDoUpdate({ target: settings.key, set: { value: nowIso() } });
+  });
 
-  stats.companies = sqlite.prepare('SELECT COUNT(*) n FROM companies').get().n;
-  stats.jobsTotal = sqlite.prepare('SELECT COUNT(*) n FROM jobs').get().n;
+  stats.companies = (await q1('SELECT COUNT(*)::int n FROM companies')).n;
+  stats.jobsTotal = (await q1('SELECT COUNT(*)::int n FROM jobs')).n;
   log(`Seed complete: ${JSON.stringify(stats)}`);
   return stats;
 }
 
 /** Seed on first boot only (when the companies table is empty and import files exist). */
 export async function seedIfEmpty(log = console.log) {
-  migrate();
-  if (sqlite.prepare('SELECT COUNT(*) n FROM companies').get().n > 0) return null;
+  await migrate();
+  if ((await q1('SELECT COUNT(*)::int n FROM companies')).n > 0) return null;
   const { html, xlsx } = findImportFiles(config.importDir);
   if (!html && !xlsx) {
     log(`[seed] Database is empty and no import files found in ${config.importDir}; skipping first-boot seed.`);
@@ -165,9 +167,12 @@ export async function seedIfEmpty(log = console.log) {
   return seed({ log });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  seed({ markNew: process.argv.includes('--mark-new') }).catch((e) => {
-    console.error(e.message);
-    process.exit(1);
-  });
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  migrate()
+    .then(() => seed({ markNew: process.argv.includes('--mark-new') }))
+    .then(() => closeDb())
+    .catch((e) => {
+      console.error(e.message);
+      process.exit(1);
+    });
 }

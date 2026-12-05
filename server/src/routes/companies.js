@@ -1,18 +1,18 @@
 import { Router } from 'express';
 import { eq } from 'drizzle-orm';
-import { db, nowIso } from '../db/client.js';
+import { db, one, nowIso } from '../db/client.js';
 import { companies } from '../db/schema.js';
 import { queryCompanies } from '../services/queries.js';
-import { normalizeUrl, isEmail } from '../services/normalize.js';
+import { normalizeUrl, isEmail, normalizeCompanyName } from '../services/normalize.js';
 import { runScrape, publicState } from '../scraper/run.js';
 import { toInt, httpError } from './util.js';
 
 export const companiesRouter = Router();
 
-companiesRouter.get('/', (req, res) => res.json(queryCompanies(req.query)));
+companiesRouter.get('/', async (req, res) => res.json(await queryCompanies(req.query)));
 
-companiesRouter.get('/stats', (_req, res) => {
-  const all = queryCompanies({});
+companiesRouter.get('/stats', async (_req, res) => {
+  const all = await queryCompanies({});
   const by = (k) => all.filter((c) => c.scrapeStatus === k).length;
   res.json({ total: all.length, withCareers: all.filter((c) => c.careersUrl).length, active: by('active'), noRoles: by('no_roles'), error: by('error'), unchecked: all.filter((c) => !c.scrapeStatus).length });
 });
@@ -38,18 +38,19 @@ const pick = (b) => {
   return out;
 };
 
-companiesRouter.post('/', (req, res) => {
+companiesRouter.post('/', async (req, res) => {
   const data = pick(req.body || {});
   if (!data.name) throw httpError(400, 'name is required');
-  if (db.select().from(companies).where(eq(companies.name, data.name)).get()) throw httpError(409, 'A company with that name exists');
-  const row = db.insert(companies).values({ ...data, source: 'manual', relevance: 'IT' }).returning().get();
+  if (await one(db.select().from(companies).where(eq(companies.name, data.name)))) throw httpError(409, 'A company with that name exists');
+  const row = await one(db.insert(companies).values({ ...data, nameKey: normalizeCompanyName(data.name), source: 'manual', relevance: 'IT' }).returning());
   res.status(201).json(row);
 });
 
-companiesRouter.patch('/:id', (req, res) => {
+companiesRouter.patch('/:id', async (req, res) => {
   const id = toInt(req.params.id);
   const data = pick(req.body || {});
-  const row = db.update(companies).set({ ...data, updatedAt: nowIso() }).where(eq(companies.id, id)).returning().get();
+  if (data.name) data.nameKey = normalizeCompanyName(data.name);
+  const row = await one(db.update(companies).set({ ...data, updatedAt: nowIso() }).where(eq(companies.id, id)).returning());
   if (!row) throw httpError(404, 'Company not found');
   res.json(row);
 });

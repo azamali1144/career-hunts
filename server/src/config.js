@@ -20,10 +20,12 @@ export const config = {
   host: process.env.HOST || '127.0.0.1',
   appPassword: process.env.APP_PASSWORD || '',
   dataDir,
-  dbFile: path.join(dataDir, 'jobs_tracker.db'),
+  // PostgreSQL holds everything: companies, jobs, applications, base resumes and generated files.
+  databaseUrl: process.env.DATABASE_URL || 'postgres://career:career@localhost:5432/career_hunts',
+  // One-time inputs only: the seed files and, for the migration, the old SQLite file and resumes.
   importDir: path.join(dataDir, 'import'),
   resumesDir: path.join(dataDir, 'resumes'),
-  generatedDir: path.join(dataDir, 'generated'),
+  legacySqliteFile: path.join(dataDir, 'jobs_tracker.db'),
   webDist: path.join(ROOT, 'web', 'dist'),
   migrationsDir: path.resolve(here, '..', 'drizzle'),
   scrape: {
@@ -55,6 +57,6 @@ export const config = {
   },
 };
 
-for (const dir of [config.dataDir, config.importDir, config.resumesDir, config.generatedDir]) {
+for (const dir of [config.dataDir, config.importDir]) {
   fs.mkdirSync(dir, { recursive: true });
 }

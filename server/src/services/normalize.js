@@ -89,3 +89,48 @@ export function fixMojibake(s) {
   }
   return out;
 }
+
+const TITLE_FILLER = new Set(['position', 'job', 'opening', 'openings', 'vacancy', 'hiring', 'urgent', 'urgently', 'required', 'needed', 'wanted', 'for', 'the', 'a', 'an', 'of', 'and', 'in', 'at', 'with', 'to', 'role', 'new', 'pakistan', 'islamabad', 'rawalpindi', 'lahore', 'karachi', 'remote', 'hybrid', 'onsite', 'on-site', 'full-time', 'fulltime', 'full', 'time', 'permanent', 'contract']);
+const TITLE_SYNONYM = {
+  sr: 'senior', snr: 'senior', jr: 'junior', eng: 'engineer', engr: 'engineer', engineers: 'engineer', dev: 'developer', developers: 'developer',
+  mgr: 'manager', 'nodejs': 'node', 'node.js': 'node', reactjs: 'react', 'react.js': 'react', vuejs: 'vue', 'vue.js': 'vue', nestjs: 'nest', 'nest.js': 'nest',
+  'next.js': 'next', nextjs: 'next', js: 'javascript', ts: 'typescript', 'ai/ml': 'ai ml', 'fullstack': 'full stack', 'full-stack': 'full stack',
+  backend: 'back end', 'back-end': 'back end', frontend: 'front end', 'front-end': 'front end', swe: 'software engineer', sde: 'software engineer',
+  ml: 'machine learning', ii: '2', iii: '3', iv: '4',
+};
+
+/**
+ * Order-insensitive key for a job title, so "Sr. Node.js Developer (Remote)", "Senior NodeJS Developer"
+ * and "Node.js Developer - Senior" collapse to the same role.
+ */
+export function titleKey(title = '') {
+  const words = String(title).toLowerCase()
+    .replace(/[()[\]{}|,;:!?"'’`]+/g, ' ')
+    .replace(/\s[-–—/]\s/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/^[.\-/]+|[.\-/]+$/g, ''))
+    .filter(Boolean)
+    .flatMap((w) => (TITLE_SYNONYM[w] || w).split(' '))
+    .filter((w) => !TITLE_FILLER.has(w) && !/^\d+\+?$|^\d+-\d+$/.test(w) && !/^(years?|yrs?|exp(erience)?)$/.test(w));
+  return [...new Set(words)].sort().join(' ') || normalizeTitle(title);
+}
+
+const KEEP_PARAM = /^(id|jid|job|jobid|job_id|gh_jid|lever-?id|posting|position|positionid|req|reqid|requisition|vacancy|p)$/i;
+
+/**
+ * Canonical form of a posting URL for duplicate checks: no scheme, no www, lower-case host,
+ * no trailing slash, no tracking or sorting parameters (only ids that name the posting are kept).
+ */
+export function canonicalUrl(url) {
+  const n = normalizeUrl(url);
+  if (!n) return null;
+  try {
+    const u = new URL(n);
+    const keep = [...u.searchParams.entries()].filter(([k]) => KEEP_PARAM.test(k)).sort(([a], [b]) => a.localeCompare(b));
+    const query = keep.length ? `?${keep.map(([k, v]) => `${k.toLowerCase()}=${v}`).join('&')}` : '';
+    const pathName = decodeURIComponent(u.pathname).replace(/\/+$/, '').replace(/\/index\.(html?|php|aspx?)$/i, '');
+    return `${u.hostname.toLowerCase().replace(/^www\./, '')}${pathName}${query}`;
+  } catch {
+    return null;
+  }
+}

@@ -1,4 +1,22 @@
 services:
+  db:
+    image: postgres:17-alpine
+    container_name: career-hunts-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: career
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-career}
+      POSTGRES_DB: career_hunts
+    ports:
+      - "127.0.0.1:5432:5432"   # lets `npm run dev` on this machine use the same database
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U career -d career_hunts"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   career-hunts:
     build: .
     container_name: career-hunts
@@ -7,7 +25,14 @@ services:
     environment:
       HOST: 0.0.0.0
       DATA_DIR: /data
+      DATABASE_URL: postgres://career:${POSTGRES_PASSWORD:-career}@db:5432/career_hunts
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "127.0.0.1:4000:4000"   # drop "127.0.0.1:" to expose on the network (set APP_PASSWORD first)
     volumes:
-      - ./data:/data
+      - ./data:/data:ro           # seed files / old SQLite file for the one-time import only
+
+volumes:
+  pgdata:

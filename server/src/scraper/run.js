@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import pLimit from 'p-limit';
 import { and, eq, inArray, isNotNull, notInArray, or, isNull, ne } from 'drizzle-orm';
-import { db, nowIso } from '../db/client.js';
+import { db, one, nowIso } from '../db/client.js';
 import { companies, jobs, scrapeLogs } from '../db/schema.js';
 import { config } from '../config.js';
 import { collectPostings } from './adapters/index.js';
@@ -45,14 +45,14 @@ async function scrapeCompany(company) {
 
   for (const p of result.postings) {
     if (!p.title) continue;
-    const existing = findExistingJob(company.id, p.title, p.url);
+    const existing = await findExistingJob(company.id, p.title, p.url);
     if (existing) {
-      upsertJob({ companyId: company.id, title: p.title, jobUrl: p.url, location: p.location, jobDescriptionRaw: p.description }, { markNew: false });
+      await upsertJob({ companyId: company.id, title: p.title, jobUrl: p.url, location: p.location, jobDescriptionRaw: p.description }, { markNew: false, existing });
       seenIds.push(existing.id);
       summary.matched += 1;
       continue;
     }
-    if (isDismissed(company.id, p.title)) {
+    if (await isDismissed(company, p.title, p.url)) {
       summary.skipped += 1;
       continue;
     }
@@ -62,7 +62,7 @@ async function scrapeCompany(company) {
       summary.skipped += 1;
       continue;
     }
-    const { job } = upsertJob({
+    const { job, created } = await upsertJob({
       companyId: company.id,
       title: p.title,
       jobUrl: p.url,
@@ -75,13 +75,13 @@ async function scrapeCompany(company) {
     }, { markNew: true, source: `scraper (${result.ats})` });
     seenIds.push(job.id);
     summary.matched += 1;
-    summary.newJobs.push({ id: job.id, title: job.title, fit: fit.fitScore, resume: fit.matchedResume });
+    if (created) summary.newJobs.push({ id: job.id, title: job.title, fit: fit.fitScore, resume: fit.matchedResume });
   }
 
   // Structured ATS feeds are authoritative: roles that vanished are closed.
   if (result.reliable && !result.error) {
-    db.update(jobs).set({ isActive: false, updatedAt: nowIso() })
-      .where(and(eq(jobs.companyId, company.id), seenIds.length ? notInArray(jobs.id, seenIds) : undefined)).run();
+    await db.update(jobs).set({ isActive: false, updatedAt: nowIso() })
+      .where(and(eq(jobs.companyId, company.id), seenIds.length ? notInArray(jobs.id, seenIds) : undefined));
   }
 
   const scrapeStatus = result.error ? 'error' : summary.matched ? 'active' : 'no_roles';
@@ -90,7 +90,7 @@ async function scrapeCompany(company) {
     : summary.matched
       ? `${summary.matched} matching role(s) of ${summary.found} listed`
       : summary.found ? `${summary.found} role(s) listed, none matching` : 'No roles found on careers page';
-  db.update(companies).set({
+  await db.update(companies).set({
     lastScrapedAt: nowIso(),
     scrapeStatus,
     statusNote: note,
@@ -98,7 +98,7 @@ async function scrapeCompany(company) {
     sslOk: result.sslOk,
     atsType: result.ats,
     updatedAt: nowIso(),
-  }).where(eq(companies.id, company.id)).run();
+  }).where(eq(companies.id, company.id));
   return summary;
 }
 
@@ -109,9 +109,17 @@ export async function runScrape({ trigger = 'manual', companyIds = null } = {}) 
   const where = companyIds?.length
     ? inArray(companies.id, companyIds)
     : and(isNotNull(companies.careersUrl), or(isNull(companies.relevance), ne(companies.relevance, 'Non-IT')));
-  const targets = db.select().from(companies).where(where).all().filter((c) => c.careersUrl);
-
-  const log = db.insert(scrapeLogs).values({ trigger }).returning().get();
+  // Claim the run before the first await so two clicks can't start two syncs.
+  scrapeState.running = true;
+  let targets;
+  let log;
+  try {
+    targets = (await db.select().from(companies).where(where)).filter((c) => c.careersUrl);
+    log = await one(db.insert(scrapeLogs).values({ trigger }).returning());
+  } catch (err) {
+    scrapeState.running = false;
+    throw err;
+  }
   Object.assign(scrapeState, { running: true, runId: log.id, trigger, startedAt: nowIso(), total: targets.length, done: 0, current: [], newJobs: 0, errors: 0, log: [] });
   emit({ type: 'start', total: targets.length });
 
@@ -126,7 +134,7 @@ export async function runScrape({ trigger = 'manual', companyIds = null } = {}) 
       s = await scrapeCompany(c);
     } catch (err) {
       s = { companyId: c.id, name: c.name, found: 0, newJobs: [], error: err.message };
-      db.update(companies).set({ lastScrapedAt: nowIso(), scrapeStatus: 'error', statusNote: `Scraper error: ${err.message}` }).where(eq(companies.id, c.id)).run();
+      await db.update(companies).set({ lastScrapedAt: nowIso(), scrapeStatus: 'error', statusNote: `Scraper error: ${err.message}` }).where(eq(companies.id, c.id)).catch(() => {});
     }
     results.push(s);
     scrapeState.current = scrapeState.current.filter((n) => n !== c.name);
@@ -144,13 +152,13 @@ export async function runScrape({ trigger = 'manual', companyIds = null } = {}) 
     errors: results.filter((r) => r.error).map((r) => ({ company: r.name, error: r.error })),
     perCompany: results.map(({ name, ats, found, matched, error }) => ({ name, ats, found, matched, error })),
   };
-  db.update(scrapeLogs).set({
+  await db.update(scrapeLogs).set({
     finishedAt: nowIso(),
     companiesChecked: results.length,
     newJobsFound: summary.newJobs.length,
     errorsCount: summary.errors.length,
     summaryJson: JSON.stringify(summary),
-  }).where(eq(scrapeLogs.id, log.id)).run();
+  }).where(eq(scrapeLogs.id, log.id));
 
   scrapeState.running = false;
   scrapeState.current = [];

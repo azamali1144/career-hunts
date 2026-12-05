@@ -1,37 +1,60 @@
 import { sql } from 'drizzle-orm';
-import { sqliteTable, integer, text, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  pgTable, integer, text, boolean, date, index, uniqueIndex, customType,
+} from 'drizzle-orm/pg-core';
 
-const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
+const bytea = customType({ dataType: () => 'bytea' });
 
-export const companies = sqliteTable('companies', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+// timestamptz columns, read back as ISO strings ("2026-12-05T04:20:00.000Z") like the API always returned.
+const toIso = (v) => {
+  if (v == null) return v;
+  if (v instanceof Date) return v.toISOString();
+  const d = new Date(String(v).replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00'));
+  return Number.isNaN(d.getTime()) ? v : d.toISOString();
+};
+const timestamptz = customType({
+  dataType: () => 'timestamp with time zone',
+  fromDriver: toIso,
+  toDriver: (v) => (v instanceof Date ? v.toISOString() : v),
+});
+const ts = (name) => timestamptz(name);
+const created = (name) => ts(name).notNull().default(sql`now()`);
+const id = () => integer('id').primaryKey().generatedByDefaultAsIdentity();
+
+export const companies = pgTable('companies', {
+  id: id(),
   name: text('name').notNull(),
+  // Lower-cased name without legal suffixes, used to spot the same company listed twice.
+  nameKey: text('name_key'),
   website: text('website'),
   careersUrl: text('careers_url'),
   primaryEmail: text('primary_email'),
-  emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
+  emailVerified: boolean('email_verified').notNull().default(false),
   hrEmail: text('hr_email'),
   category: text('category'),
   address: text('address'),
   phone: text('phone'),
   relevance: text('relevance'), // IT / Non-IT / Unclear (from the sheet)
   websiteStatus: text('website_status'),
-  lastScrapedAt: text('last_scraped_at'),
+  lastScrapedAt: ts('last_scraped_at'),
   scrapeStatus: text('scrape_status', { enum: ['active', 'no_roles', 'error'] }),
   statusNote: text('status_note'),
   httpStatus: integer('http_status'),
-  sslOk: integer('ssl_ok', { mode: 'boolean' }),
+  sslOk: boolean('ssl_ok'),
   atsType: text('ats_type'),
   source: text('source').notNull().default('sheet'), // sheet | report | manual
-  createdAt: text('created_at').notNull().default(now),
-  updatedAt: text('updated_at').notNull().default(now),
-}, (t) => [uniqueIndex('companies_name_uq').on(t.name)]);
+  createdAt: created('created_at'),
+  updatedAt: created('updated_at'),
+}, (t) => [uniqueIndex('companies_name_uq').on(t.name), index('companies_name_key_idx').on(t.nameKey)]);
 
-export const jobs = sqliteTable('jobs', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const jobs = pgTable('jobs', {
+  id: id(),
   companyId: integer('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
   title: text('title').notNull(),
   normalizedTitle: text('normalized_title').notNull(),
+  // Dedupe keys: an order-insensitive title key and the canonical posting URL.
+  titleKey: text('title_key').notNull(),
+  canonicalUrl: text('canonical_url'),
   techStack: text('tech_stack'),
   matchedResume: text('matched_resume', { enum: ['AI', 'SDE', 'Both'] }),
   fitScore: text('fit_score', { enum: ['Strong', 'Good', 'Partial'] }),
@@ -40,56 +63,84 @@ export const jobs = sqliteTable('jobs', {
   workMode: text('work_mode', { enum: ['On-site', 'Hybrid', 'Remote'] }),
   jobUrl: text('job_url'),
   jobDescriptionRaw: text('job_description_raw'),
-  isNew: integer('is_new', { mode: 'boolean' }).notNull().default(true),
-  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
-  lastSeenAt: text('last_seen_at'),
-  ingestedAt: text('ingested_at').notNull().default(now),
-  updatedAt: text('updated_at').notNull().default(now),
+  isNew: boolean('is_new').notNull().default(true),
+  isActive: boolean('is_active').notNull().default(true),
+  lastSeenAt: ts('last_seen_at'),
+  ingestedAt: created('ingested_at'),
+  updatedAt: created('updated_at'),
 }, (t) => [
-  uniqueIndex('jobs_dedupe_uq').on(t.companyId, t.normalizedTitle, t.jobUrl),
+  // One row per role per company, whatever the URL.
+  uniqueIndex('jobs_company_title_uq').on(t.companyId, t.titleKey),
   index('jobs_company_idx').on(t.companyId),
+  index('jobs_canonical_url_idx').on(t.canonicalUrl),
 ]);
 
 export const APP_STATUSES = ['Pending', 'Applied', 'Interviewing', 'Technical Test', 'Offer', 'Rejected', 'Ghosted'];
 
-export const applications = sqliteTable('applications', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const applications = pgTable('applications', {
+  id: id(),
   jobId: integer('job_id').notNull().references(() => jobs.id, { onDelete: 'cascade' }),
   status: text('status', { enum: APP_STATUSES }).notNull().default('Pending'),
-  emailSent: integer('email_sent', { mode: 'boolean' }).notNull().default(false),
-  emailSentAt: text('email_sent_at'),
+  emailSent: boolean('email_sent').notNull().default(false),
+  emailSentAt: ts('email_sent_at'),
   recipientEmail: text('recipient_email'),
   baseResume: text('base_resume', { enum: ['AI', 'SDE'] }),
-  tailoredResumePath: text('tailored_resume_path'),
-  tailoredResumeDocxPath: text('tailored_resume_docx_path'),
   tailoredResumeJson: text('tailored_resume_json'),
   atsBefore: integer('ats_before'),
   atsAfter: integer('ats_after'),
   coverLetterText: text('cover_letter_text'),
-  coverLetterPath: text('cover_letter_path'),
   emailSubject: text('email_subject'),
   emailBody: text('email_body'),
-  appliedAt: text('applied_at'),
-  followUpDate: text('follow_up_date'),
+  appliedAt: ts('applied_at'),
+  followUpDate: date('follow_up_date', { mode: 'string' }),
   notes: text('notes'),
-  createdAt: text('created_at').notNull().default(now),
-  updatedAt: text('updated_at').notNull().default(now),
+  createdAt: created('created_at'),
+  updatedAt: created('updated_at'),
 }, (t) => [uniqueIndex('applications_job_uq').on(t.jobId)]);
 
-export const activity = sqliteTable('activity', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const DOCUMENT_KINDS = ['resume_pdf', 'resume_docx', 'cover_letter_pdf'];
+
+/** Generated files (tailored resume PDF/DOCX, cover letter PDF), stored in the database. */
+export const documents = pgTable('documents', {
+  id: id(),
+  applicationId: integer('application_id').notNull().references(() => applications.id, { onDelete: 'cascade' }),
+  kind: text('kind', { enum: DOCUMENT_KINDS }).notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  size: integer('size').notNull(),
+  data: bytea('data').notNull(),
+  createdAt: created('created_at'),
+}, (t) => [uniqueIndex('documents_app_kind_uq').on(t.applicationId, t.kind)]);
+
+export const activity = pgTable('activity', {
+  id: id(),
   jobId: integer('job_id').references(() => jobs.id, { onDelete: 'cascade' }),
   applicationId: integer('application_id').references(() => applications.id, { onDelete: 'cascade' }),
   type: text('type').notNull(), // ingested | resume_tailored | cover_letter | applied | email_sent | status_change | note
   message: text('message').notNull(),
   meta: text('meta'),
-  at: text('at').notNull().default(now),
+  at: created('at'),
 }, (t) => [index('activity_job_idx').on(t.jobId)]);
 
-export const scrapeLogs = sqliteTable('scrape_logs', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  runAt: text('run_at').notNull().default(now),
-  finishedAt: text('finished_at'),
+/**
+ * Roles that must never be ingested again: ones you deleted, and ones you applied to
+ * (kept here too, so a re-posted ad or a duplicate company row can't bring them back).
+ */
+export const jobBlocklist = pgTable('job_blocklist', {
+  id: id(),
+  companyKey: text('company_key').notNull(),
+  titleKey: text('title_key').notNull(),
+  canonicalUrl: text('canonical_url'),
+  title: text('title').notNull(),
+  company: text('company').notNull(),
+  reason: text('reason', { enum: ['deleted', 'applied'] }).notNull(),
+  createdAt: created('created_at'),
+}, (t) => [uniqueIndex('job_blocklist_key_uq').on(t.companyKey, t.titleKey), index('job_blocklist_url_idx').on(t.canonicalUrl)]);
+
+export const scrapeLogs = pgTable('scrape_logs', {
+  id: id(),
+  runAt: created('run_at'),
+  finishedAt: ts('finished_at'),
   trigger: text('trigger').notNull().default('cron'), // cron | manual | cli
   companiesChecked: integer('companies_checked').notNull().default(0),
   newJobsFound: integer('new_jobs_found').notNull().default(0),
@@ -97,16 +148,17 @@ export const scrapeLogs = sqliteTable('scrape_logs', {
   summaryJson: text('summary_json'),
 });
 
-export const resumes = sqliteTable('resumes', {
+/** Base resumes: the uploaded PDF itself plus the extracted lines. */
+export const resumes = pgTable('resumes', {
   kind: text('kind', { enum: ['AI', 'SDE'] }).primaryKey(),
   fileName: text('file_name').notNull(),
-  filePath: text('file_path').notNull(),
+  data: bytea('data').notNull(),
   rawText: text('raw_text').notNull(),
   parsedJson: text('parsed_json').notNull(),
-  uploadedAt: text('uploaded_at').notNull().default(now),
+  uploadedAt: created('uploaded_at'),
 });
 
-export const settings = sqliteTable('settings', {
+export const settings = pgTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
 });

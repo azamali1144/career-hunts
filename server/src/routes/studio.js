@@ -1,7 +1,6 @@
-import fs from 'node:fs';
 import { Router } from 'express';
 import {
-  studioState, tailorForJob, coverLetterForJob, saveCoverLetter, emailForJob, saveEmail, sendEmailForJob, ensureApplication,
+  studioState, tailorForJob, coverLetterForJob, saveCoverLetter, emailForJob, saveEmail, sendEmailForJob, ensureApplication, getDocument,
 } from '../studio/service.js';
 import { toInt, httpError } from './util.js';
 
@@ -13,7 +12,7 @@ const jobId = (req) => {
   return id;
 };
 
-studioRouter.get('/:jobId', (req, res) => res.json(studioState(jobId(req))));
+studioRouter.get('/:jobId', async (req, res) => res.json(await studioState(jobId(req))));
 
 studioRouter.post('/:jobId/resume', async (req, res) => {
   const { kind, summary, headline } = req.body || {};
@@ -27,20 +26,22 @@ studioRouter.put('/:jobId/cover-letter', async (req, res) => {
 });
 
 studioRouter.post('/:jobId/email', async (req, res) => res.json(await emailForJob(jobId(req), req.body || {})));
-studioRouter.put('/:jobId/email', (req, res) => res.json(saveEmail(jobId(req), req.body || {})));
+studioRouter.put('/:jobId/email', async (req, res) => res.json(await saveEmail(jobId(req), req.body || {})));
 studioRouter.post('/:jobId/email/send', async (req, res) => res.json(await sendEmailForJob(jobId(req))));
 
 /** Downloads: resume.pdf | resume.docx | cover-letter.pdf, always saved as Resume.pdf / Resume.docx / Cover letter.pdf */
 const FILES = {
-  'resume.pdf': ['tailoredResumePath', 'Resume.pdf'],
-  'resume.docx': ['tailoredResumeDocxPath', 'Resume.docx'],
-  'cover-letter.pdf': ['coverLetterPath', 'Cover letter.pdf'],
+  'resume.pdf': ['resume_pdf', 'Resume.pdf'],
+  'resume.docx': ['resume_docx', 'Resume.docx'],
+  'cover-letter.pdf': ['cover_letter_pdf', 'Cover letter.pdf'],
 };
-studioRouter.get('/:jobId/files/:name', (req, res) => {
-  const [field, downloadName] = FILES[req.params.name] || [];
-  if (!field) throw httpError(404, 'Unknown file');
-  const app = ensureApplication(jobId(req));
-  const file = app[field];
-  if (!file || !fs.existsSync(file)) throw httpError(404, 'Not generated yet');
-  res.download(file, downloadName, { headers: { 'cache-control': 'no-store' }, dotfiles: 'allow' });
+studioRouter.get('/:jobId/files/:name', async (req, res) => {
+  const [kind, downloadName] = FILES[req.params.name] || [];
+  if (!kind) throw httpError(404, 'Unknown file');
+  const app = await ensureApplication(jobId(req));
+  const doc = await getDocument(app.id, kind);
+  if (!doc) throw httpError(404, 'Not generated yet');
+  res.attachment(downloadName);
+  res.set({ 'content-type': doc.mimeType, 'content-length': String(doc.size), 'cache-control': 'no-store' });
+  res.end(doc.data);
 });

@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
@@ -46,13 +45,13 @@ export function resumeStyle(resume) {
   return 'modern';
 }
 
-function newPdf(file, title, style) {
+/** A pdfkit document whose output is collected in memory; `done` resolves to the PDF bytes. */
+function newPdf(title, style) {
   const doc = new PDFDocument({ autoFirstPage: false, info: { Title: title, Producer: 'career-hunts' } });
   for (const [k, f] of Object.entries(style.fonts)) doc.registerFont(k, f);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const stream = fs.createWriteStream(file);
-  doc.pipe(stream);
-  const done = new Promise((resolve, reject) => { stream.on('finish', resolve); stream.on('error', reject); });
+  const chunks = [];
+  doc.on('data', (c) => chunks.push(c));
+  const done = new Promise((resolve, reject) => { doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); });
   return { doc, done };
 }
 
@@ -163,9 +162,9 @@ const ensureSpace = (doc, need, newPage) => { if (doc.y + need > doc.page.maxY()
 
 /* ------------------------------------------------------------------ modern */
 
-async function renderModern(resume, file) {
+async function renderModern(resume) {
   const st = STYLES.modern;
-  const { doc, done } = newPdf(file, `${resume.name} - Resume`, st);
+  const { doc, done } = newPdf(`${resume.name} - Resume`, st);
   const newPage = startPages(doc, st);
   const L = st.margins.left;
   const W = doc.page.width - L - st.margins.right;
@@ -253,15 +252,14 @@ async function renderModern(resume, file) {
     }
   }
   doc.end();
-  await done;
-  return file;
+  return done;
 }
 
 /* ----------------------------------------------------------------- classic */
 
-async function renderClassic(resume, file) {
+async function renderClassic(resume) {
   const st = STYLES.classic;
-  const { doc, done } = newPdf(file, `${resume.name} - Resume`, st);
+  const { doc, done } = newPdf(`${resume.name} - Resume`, st);
   const L = st.margins.left;
   let W = 0;
   const SIZE = 9.4;
@@ -416,17 +414,16 @@ async function renderClassic(resume, file) {
     }
   });
   doc.end();
-  await done;
-  return file;
+  return done;
 }
 
-/** Tailored resume PDF in the same look as the base resume it came from. */
-export async function renderResumePdf(resume, file) {
-  return resumeStyle(resume) === 'classic' ? renderClassic(resume, file) : renderModern(resume, file);
+/** Tailored resume PDF (bytes) in the same look as the base resume it came from. */
+export async function renderResumePdf(resume) {
+  return resumeStyle(resume) === 'classic' ? renderClassic(resume) : renderModern(resume);
 }
 
 /** DOCX version with the same structure and the base resume's fonts and colours. */
-export async function renderResumeDocx(resume, file) {
+export async function renderResumeDocx(resume) {
   const styleName = resumeStyle(resume);
   const st = STYLES[styleName];
   const classic = styleName === 'classic';
@@ -497,9 +494,7 @@ export async function renderResumeDocx(resume, file) {
   });
   const m = classic ? 720 : 600;
   const doc = new Document({ creator: 'career-hunts', title: `${resume.name} - Resume`, sections: [{ properties: { page: { margin: { top: m, bottom: m, left: m, right: m } } }, children: out }] });
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, await Packer.toBuffer(doc));
-  return file;
+  return Packer.toBuffer(doc);
 }
 
 function titleCaseName(s) {
@@ -521,19 +516,20 @@ const LETTER = {
  * blue, then the letter. No date. Lines starting with "•" or "-" become bullets, and the
  * job title and company name are set in blue wherever they appear.
  */
-export async function renderCoverLetterPdf(letter, file) {
+export async function renderCoverLetterPdf(letter) {
   // Shrink type and spacing a step at a time until the letter fits on one page.
   const steps = [[10.5, 2.4, 0.8], [10.2, 2, 0.7], [9.9, 1.6, 0.6], [9.6, 1.2, 0.5]];
-  for (const [k, [size, gap, para]] of steps.entries()) {
-    const pages = await drawCoverLetter(letter, file, { SIZE: size, GAP: gap, PARA: para });
-    if (pages === 1 || k === steps.length - 1) return file;
+  let out;
+  for (const [size, gap, para] of steps) {
+    out = await drawCoverLetter(letter, { SIZE: size, GAP: gap, PARA: para });
+    if (out.pages === 1) break;
   }
-  return file;
+  return out.data;
 }
 
-async function drawCoverLetter({ name, address, phone, email, recipient = [], highlight = [], text }, file, { SIZE, GAP, PARA }) {
+async function drawCoverLetter({ name, address, phone, email, recipient = [], highlight = [], text }, { SIZE, GAP, PARA }) {
   const st = LETTER;
-  const { doc, done } = newPdf(file, `${name} - Cover Letter`, st);
+  const { doc, done } = newPdf(`${name} - Cover Letter`, st);
   let pages = 1;
   const newPage = startPages(doc, st);
   doc.on('pageAdded', () => { pages += 1; });
@@ -585,6 +581,5 @@ async function drawCoverLetter({ name, address, phone, email, recipient = [], hi
     doc.moveDown(PARA);
   }
   doc.end();
-  await done;
-  return pages;
+  return { data: await done, pages };
 }

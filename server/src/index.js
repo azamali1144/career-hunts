@@ -1,14 +1,19 @@
 import { config } from './config.js';
 import { migrate } from './db/client.js';
 import { seedIfEmpty } from './db/seed.js';
-import { syncResumesFromDisk } from './services/resumes.js';
+import { syncResumes } from './services/resumes.js';
 import { startScheduler } from './scraper/scheduler.js';
 import { createApp } from './app.js';
 
-migrate();
+try {
+  await migrate();
+} catch (e) {
+  console.error(`[db] Could not connect to PostgreSQL (${e.message}).\n     Check DATABASE_URL in .env and that the database server is running. See README > Database.`);
+  process.exit(1);
+}
 await seedIfEmpty().catch((e) => console.error('[seed] first-boot seed failed:', e.message));
-await syncResumesFromDisk().catch((e) => console.error('[resumes] could not read resumes:', e.message));
-startScheduler();
+await syncResumes().catch((e) => console.error('[resumes] could not read resumes:', e.message));
+await startScheduler();
 
 createApp().listen(config.port, config.host, () => {
   console.log(`career-hunts on http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);

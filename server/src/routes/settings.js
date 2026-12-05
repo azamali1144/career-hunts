@@ -8,14 +8,14 @@ import { getProfile, saveProfile } from '../services/profile.js';
 
 export const settingsRouter = Router();
 
-settingsRouter.get('/', (_req, res) => res.json({
-  schedule: scheduleInfo(),
+settingsRouter.get('/', async (_req, res) => res.json({
+  schedule: await scheduleInfo(),
   ai: { enabled: aiEnabled(), model: config.ai.model },
   smtp: { enabled: smtpEnabled(), from: smtpEnabled() ? config.smtp.from : null },
-  resumes: listResumes(),
+  resumes: await listResumes(),
   headless: config.scrape.headless,
   concurrency: config.scrape.concurrency,
-  profile: getProfile(),
+  profile: await getProfile(),
 }));
 
-settingsRouter.put('/profile', (req, res) => res.json(saveProfile(req.body || {})));
+settingsRouter.put('/profile', async (req, res) => res.json(await saveProfile(req.body || {})));

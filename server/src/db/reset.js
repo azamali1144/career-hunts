@@ -1,7 +1,10 @@
-import fs from 'node:fs';
-import { config } from '../config.js';
+import { pool, closeDb } from './client.js';
 
-for (const f of [config.dbFile, `${config.dbFile}-wal`, `${config.dbFile}-shm`]) {
-  if (fs.existsSync(f)) fs.rmSync(f);
+// Drops every table (and the migration history) so "npm run db:migrate && npm run db:seed" rebuilds from scratch.
+if (!process.argv.includes('--yes')) {
+  console.log('This deletes ALL data in the database (jobs, applications, resumes, documents). Re-run with: npm run db:reset -- --yes');
+  process.exit(1);
 }
-console.log('Deleted database. Run "npm run db:migrate && npm run db:seed" to rebuild it.');
+await pool.query('DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+console.log('Database emptied. Run "npm run db:migrate && npm run db:seed" to rebuild it.');
+await closeDb();

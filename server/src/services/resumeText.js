@@ -15,8 +15,9 @@ function realFontName(page, id) {
  * Each line also carries its real font name and the bold phrases inside mixed-weight
  * lines (`boldRuns`), so tailored copies can keep the base resume's typography.
  */
-export async function extractPdfLines(filePath) {
-  const data = new Uint8Array(fs.readFileSync(filePath));
+export async function extractPdfLines(source) {
+  const bytes = typeof source === 'string' ? fs.readFileSync(source) : source;
+  const data = new Uint8Array(bytes.buffer ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes);
   const pdf = await getDocument({ data, useSystemFonts: true, isEvalSupported: false, fontExtraProperties: true }).promise;
   const lines = [];
   for (let p = 1; p <= pdf.numPages; p += 1) {
@@ -94,7 +95,7 @@ export async function extractPdfLines(filePath) {
   return lines;
 }
 
-export async function extractPdfText(filePath) {
-  const lines = await extractPdfLines(filePath);
+export async function extractPdfText(source) {
+  const lines = await extractPdfLines(source);
   return lines.map((l) => l.text).join('\n');
 }

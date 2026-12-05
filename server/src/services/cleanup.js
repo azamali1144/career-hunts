@@ -1,71 +1,76 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { eq } from 'drizzle-orm';
-import { db, nowIso, sqlite } from '../db/client.js';
-import { companies, jobs } from '../db/schema.js';
-import { config } from '../config.js';
-import { getSetting, setSetting } from './settingsStore.js';
+import { and, eq, inArray, or } from 'drizzle-orm';
+import { db, one, q, nowIso } from '../db/client.js';
+import { companies, jobs, jobBlocklist } from '../db/schema.js';
 import { resumeTexts } from './resumes.js';
-import { normalizeTitle } from './normalize.js';
+import { normalizeCompanyName, titleKey, canonicalUrl } from './normalize.js';
 import { screenJob, isPlaceholderName, nameFromWebsite } from './screen.js';
 
 /**
- * Removing jobs from the feed. A deleted job is remembered (company + normalised title) so the
- * next sync does not add it back. Jobs you have already acted on (applied, emailed, moved past
- * Pending) are never removed by the re-check.
+ * Removing jobs from the feed. A deleted job goes on the blocklist (company + title key, and the
+ * posting URL) so no later sync or seed adds it back. Jobs you have already acted on (applied,
+ * emailed, moved past Pending) are never removed by the re-check.
  */
-const DISMISSED_KEY = 'dismissed_jobs';
-const key = (companyId, title) => `${companyId}|${normalizeTitle(title)}`;
+const companyKeyOf = (c) => c.nameKey || normalizeCompanyName(c.name);
 
-function dismissedSet() {
-  try { return new Set(JSON.parse(getSetting(DISMISSED_KEY, '[]'))); } catch { return new Set(); }
+/** True if this role is on the blocklist (deleted, or already applied to). */
+export async function isDismissed(company, title, url) {
+  const conds = [and(eq(jobBlocklist.companyKey, companyKeyOf(company)), eq(jobBlocklist.titleKey, titleKey(title)))];
+  const cu = canonicalUrl(url);
+  if (cu && cu !== canonicalUrl(company.careersUrl) && cu !== canonicalUrl(company.website)) conds.push(eq(jobBlocklist.canonicalUrl, cu));
+  return Boolean(await one(db.select({ id: jobBlocklist.id }).from(jobBlocklist).where(or(...conds)).limit(1)));
 }
 
-export function isDismissed(companyId, title) {
-  return dismissedSet().has(key(companyId, title));
+export async function blockJob(row, reason, tx = db) {
+  await tx.insert(jobBlocklist).values({
+    companyKey: companyKeyOf(row.company),
+    titleKey: row.titleKey || titleKey(row.title),
+    canonicalUrl: row.canonicalUrl || canonicalUrl(row.jobUrl),
+    title: row.title,
+    company: row.company.name,
+    reason,
+  }).onConflictDoNothing();
 }
 
-function rememberDismissed(rows) {
-  const set = dismissedSet();
-  for (const r of rows) set.add(key(r.companyId, r.title));
-  setSetting(DISMISSED_KEY, JSON.stringify([...set].slice(-5000)));
+async function jobsWithCompany(ids) {
+  if (!ids.length) return [];
+  return (await db.select({ job: jobs, company: companies }).from(jobs)
+    .innerJoin(companies, eq(jobs.companyId, companies.id)).where(inArray(jobs.id, ids)))
+    .map((r) => ({ ...r.job, company: r.company }));
 }
 
-function removeJobs(rows) {
+async function removeJobs(rows) {
   if (!rows.length) return 0;
-  rememberDismissed(rows);
-  const del = sqlite.prepare('DELETE FROM jobs WHERE id = ?');
-  sqlite.transaction(() => { for (const r of rows) del.run(r.id); })();
-  for (const r of rows) fs.rmSync(path.join(config.generatedDir, String(r.id)), { recursive: true, force: true });
+  await db.transaction(async (tx) => {
+    for (const r of rows) await blockJob(r, 'deleted', tx);
+    // Applications, documents and the timeline go with the job (ON DELETE CASCADE).
+    await tx.delete(jobs).where(inArray(jobs.id, rows.map((r) => r.id)));
+  });
   return rows.length;
 }
 
 /** Delete one job from the feed (and its application, files and timeline). */
-export function deleteJob(id) {
-  const row = db.select().from(jobs).where(eq(jobs.id, id)).get();
-  if (!row) return { deleted: 0 };
-  return { deleted: removeJobs([row]) };
+export async function deleteJob(id) {
+  return { deleted: await removeJobs(await jobsWithCompany([id])) };
 }
 
-export function deleteJobs(ids) {
-  const rows = ids.map((id) => db.select().from(jobs).where(eq(jobs.id, id)).get()).filter(Boolean);
-  return { deleted: removeJobs(rows) };
+export async function deleteJobs(ids) {
+  return { deleted: await removeJobs(await jobsWithCompany(ids)) };
 }
 
 /** Jobs that have been acted on are kept even if they fail the screen. */
-function touchedJobIds() {
-  return new Set(sqlite.prepare(`SELECT job_id FROM applications
-    WHERE status <> 'Pending' OR email_sent = 1 OR applied_at IS NOT NULL`).all().map((r) => r.job_id));
+async function touchedJobIds() {
+  const rows = await q(`SELECT job_id FROM applications WHERE status <> 'Pending' OR email_sent OR applied_at IS NOT NULL`);
+  return new Set(rows.map((r) => r.job_id));
 }
 
 /** Rename companies whose sheet name is a page title ("Home") after their website. */
-export function fixPlaceholderCompanyNames() {
+export async function fixPlaceholderCompanyNames() {
   const fixed = [];
-  for (const c of db.select({ id: companies.id, name: companies.name, website: companies.website }).from(companies).all()) {
+  for (const c of await db.select({ id: companies.id, name: companies.name, website: companies.website }).from(companies)) {
     if (!isPlaceholderName(c.name)) continue;
     const name = nameFromWebsite(c.website);
     if (!name) continue;
-    db.update(companies).set({ name, updatedAt: nowIso() }).where(eq(companies.id, c.id)).run();
+    await db.update(companies).set({ name, nameKey: normalizeCompanyName(name), updatedAt: nowIso() }).where(eq(companies.id, c.id));
     fixed.push({ from: c.name, to: name });
   }
   return fixed;
@@ -75,20 +80,20 @@ export function fixPlaceholderCompanyNames() {
  * Re-run the screening rules over every job in the database. With dryRun, only report what
  * would be removed.
  */
-export function recheckJobs({ dryRun = false } = {}) {
+export async function recheckJobs({ dryRun = false } = {}) {
   const texts = resumeTexts();
-  const keep = touchedJobIds();
-  const rows = db.select({ id: jobs.id, companyId: jobs.companyId, title: jobs.title, techStack: jobs.techStack, jobDescriptionRaw: jobs.jobDescriptionRaw, companyName: companies.name })
-    .from(jobs).innerJoin(companies, eq(jobs.companyId, companies.id)).all();
+  const keep = await touchedJobIds();
+  const rows = (await db.select({ job: jobs, company: companies }).from(jobs).innerJoin(companies, eq(jobs.companyId, companies.id)))
+    .map((r) => ({ ...r.job, company: r.company }));
   const remove = [];
   const kept = [];
   for (const r of rows) {
     const s = screenJob(r, texts);
     if (s.ok) continue;
-    const item = { id: r.id, companyId: r.companyId, title: r.title, company: r.companyName, reason: s.reason };
-    if (keep.has(r.id)) kept.push(item); else remove.push(item);
+    const item = { id: r.id, title: r.title, company: r.company.name, reason: s.reason };
+    if (keep.has(r.id)) kept.push(item); else remove.push({ ...item, row: r });
   }
-  const renamed = dryRun ? [] : fixPlaceholderCompanyNames();
-  const removed = dryRun ? 0 : removeJobs(remove);
-  return { checked: rows.length, toRemove: remove, keptBecauseActedOn: kept, removed, renamedCompanies: renamed, dryRun };
+  const renamed = dryRun ? [] : await fixPlaceholderCompanyNames();
+  const removed = dryRun ? 0 : await removeJobs(remove.map((x) => x.row));
+  return { checked: rows.length, toRemove: remove.map(({ row, ...x }) => x), keptBecauseActedOn: kept, removed, renamedCompanies: renamed, dryRun };
 }

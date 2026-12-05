@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { desc, eq } from 'drizzle-orm';
-import { db } from '../db/client.js';
+import { db, one } from '../db/client.js';
 import { scrapeLogs } from '../db/schema.js';
 import { runScrape, scrapeEvents, publicState } from '../scraper/run.js';
 import { scheduleInfo, updateSchedule } from '../scraper/scheduler.js';
@@ -16,7 +16,7 @@ scrapeRouter.post('/run', (req, res) => {
   res.status(202).json({ started: true, state: publicState() });
 });
 
-scrapeRouter.get('/status', (_req, res) => res.json({ state: publicState(), schedule: scheduleInfo() }));
+scrapeRouter.get('/status', async (_req, res) => res.json({ state: publicState(), schedule: await scheduleInfo() }));
 
 /** Server-sent events with live progress. */
 scrapeRouter.get('/stream', (req, res) => {
@@ -32,17 +32,17 @@ scrapeRouter.get('/stream', (req, res) => {
   });
 });
 
-scrapeRouter.get('/logs', (req, res) => {
+scrapeRouter.get('/logs', async (req, res) => {
   const limit = Math.min(toInt(req.query.limit) || 20, 100);
-  const rows = db.select().from(scrapeLogs).orderBy(desc(scrapeLogs.id)).limit(limit).all();
+  const rows = await db.select().from(scrapeLogs).orderBy(desc(scrapeLogs.id)).limit(limit);
   res.json(rows.map((r) => ({ ...r, summary: r.summaryJson ? JSON.parse(r.summaryJson) : null, summaryJson: undefined })));
 });
 
-scrapeRouter.get('/logs/:id', (req, res) => {
-  const row = db.select().from(scrapeLogs).where(eq(scrapeLogs.id, toInt(req.params.id))).get();
+scrapeRouter.get('/logs/:id', async (req, res) => {
+  const row = await one(db.select().from(scrapeLogs).where(eq(scrapeLogs.id, toInt(req.params.id))));
   if (!row) return res.status(404).json({ error: 'Not found' });
   res.json({ ...row, summary: row.summaryJson ? JSON.parse(row.summaryJson) : null });
 });
 
-scrapeRouter.get('/schedule', (_req, res) => res.json(scheduleInfo()));
-scrapeRouter.put('/schedule', (req, res) => res.json(updateSchedule(req.body || {})));
+scrapeRouter.get('/schedule', async (_req, res) => res.json(await scheduleInfo()));
+scrapeRouter.put('/schedule', async (req, res) => res.json(await updateSchedule(req.body || {})));

@@ -9,6 +9,8 @@ const dataDir = path.resolve(ROOT, process.env.DATA_DIR || 'data');
 
 export const config = {
   port: Number(process.env.PORT || 4000),
+  host: process.env.HOST || '127.0.0.1',
+  appPassword: process.env.APP_PASSWORD || '',
   dataDir,
   dbFile: path.join(dataDir, 'jobs_tracker.db'),
   importDir: path.join(dataDir, 'import'),

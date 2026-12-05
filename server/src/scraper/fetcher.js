@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 
-const UA = 'Mozilla/5.0 (compatible; career-hunts/0.1; personal job tracker; +https://github.com/azamali1144/career-hunts)';
+const UA = 'Mozilla/5.0 (compatible; career-hunts/0.1; personal job tracker)';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const jitter = (min = 400, max = 1800) => sleep(min + Math.random() * (max - min));

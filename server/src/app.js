@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import express from 'express';
 import { config } from './config.js';
 import { scrapeRouter } from './routes/scrape.js';
@@ -10,8 +11,25 @@ import { jobsRouter } from './routes/jobs.js';
 import { companiesRouter } from './routes/companies.js';
 import { settingsRouter } from './routes/settings.js';
 
+function timingSafeEqual(a, b) {
+  const x = crypto.createHash('sha256').update(a).digest();
+  const y = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(x, y);
+}
+
 export function createApp() {
   const app = express();
+  app.disable('x-powered-by');
+
+  // Optional password for deployments that are reachable from the internet (HTTP Basic auth).
+  if (config.appPassword) {
+    app.use((req, res, next) => {
+      const [scheme, token] = (req.headers.authorization || '').split(' ');
+      const pass = scheme === 'Basic' && token ? Buffer.from(token, 'base64').toString().split(':').slice(1).join(':') : null;
+      if (pass && timingSafeEqual(pass, config.appPassword)) return next();
+      res.set('WWW-Authenticate', 'Basic realm="career-hunts"').status(401).send('Authentication required');
+    });
+  }
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, ai: Boolean(config.ai.apiKey), smtp: smtpEnabled() }));

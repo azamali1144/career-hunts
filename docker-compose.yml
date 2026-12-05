@@ -1,0 +1,13 @@
+services:
+  career-hunts:
+    build: .
+    container_name: career-hunts
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:4000:4000"   # drop "127.0.0.1:" to expose on the network (set APP_PASSWORD first)
+    volumes:
+      - ./data:/data

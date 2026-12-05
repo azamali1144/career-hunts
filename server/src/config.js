@@ -5,6 +5,14 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..');
 
+// Load ../.env here (values already in the environment win), so `npm run dev` can watch only src/.
+const envFile = path.join(ROOT, '.env');
+if (fs.existsSync(envFile) && typeof process.loadEnvFile === 'function') {
+  const before = { ...process.env };
+  process.loadEnvFile(envFile);
+  Object.assign(process.env, before);
+}
+
 const dataDir = path.resolve(ROOT, process.env.DATA_DIR || 'data');
 
 export const config = {

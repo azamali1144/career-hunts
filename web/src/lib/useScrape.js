@@ -10,8 +10,10 @@ export function useScrape(onDone) {
   useEffect(() => {
     let es;
     let retry;
+    let wait = 1000;
     const connect = () => {
       es = new EventSource('/api/scrape/stream');
+      es.onopen = () => { wait = 1000; };
       es.onmessage = (m) => {
         const e = JSON.parse(m.data);
         if (e.state) setState(e.state);
@@ -21,7 +23,9 @@ export function useScrape(onDone) {
       };
       es.onerror = () => {
         es.close();
-        retry = setTimeout(connect, 4000);
+        // The API may be (re)starting: retry quickly at first, then back off up to 15 s.
+        retry = setTimeout(connect, wait);
+        wait = Math.min(wait * 2, 15000);
       };
     };
     connect();

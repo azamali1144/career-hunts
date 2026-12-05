@@ -1,4 +1,5 @@
 import { q, q1 } from '../db/client.js';
+import { locationConditions } from './locations.js';
 
 /**
  * Read model for the job feed: jobs + company + application, flattened.
@@ -6,6 +7,7 @@ import { q, q1 } from '../db/client.js';
  */
 const BASE = `
 SELECT j.id, j.company_id AS "companyId", c.name AS company, c.careers_url AS "careersUrl", c.website,
+       c.country, c.city, c.area,
        j.title, j.tech_stack AS "techStack", j.matched_resume AS "matchedResume", j.fit_score AS "fitScore",
        j.fit_reasoning AS "fitReasoning", j.location, j.work_mode AS "workMode", j.job_url AS "jobUrl",
        j.is_new AS "isNew", j.is_active AS "isActive", j.ingested_at AS "ingestedAt", j.updated_at AS "updatedAt",
@@ -25,6 +27,7 @@ const SORTS = {
   newest: `j.is_new DESC, j.ingested_at DESC, ${FIT_ORDER}, lower(c.name)`,
   fit: `${FIT_ORDER}, CASE j.matched_resume WHEN 'Both' THEN 0 WHEN 'AI' THEN 1 ELSE 2 END, lower(c.name)`,
   company: 'lower(c.name), lower(j.title)',
+  location: `c.country NULLS LAST, c.city NULLS LAST, c.area NULLS LAST, ${FIT_ORDER}, lower(c.name)`,
   status: `CASE COALESCE(a.status,'Pending') WHEN 'Offer' THEN 0 WHEN 'Technical Test' THEN 1 WHEN 'Interviewing' THEN 2 WHEN 'Applied' THEN 3 WHEN 'Pending' THEN 4 WHEN 'Ghosted' THEN 5 ELSE 6 END, lower(c.name)`,
   followup: 'a.follow_up_date IS NULL, a.follow_up_date, lower(c.name)',
 };
@@ -37,6 +40,7 @@ export async function queryJobs(query = {}) {
   const params = [];
   const p = (v) => { params.push(v); return `$${params.length}`; };
   if (query.includeInactive !== 'true') where.push('j.is_active');
+  where.push(...locationConditions(query, p));
   const resume = list(query.resume).filter((x) => ['AI', 'SDE', 'Both'].includes(x));
   if (resume.length) where.push(`j.matched_resume = ANY(${p(resume)})`);
   const fit = list(query.fit).filter((x) => ['Strong', 'Good', 'Partial'].includes(x));
@@ -68,7 +72,10 @@ export function getJobRow(id) {
   return q1(`${BASE} WHERE j.id = $1`, [id]);
 }
 
-export function kpis() {
+export function kpis(query = {}) {
+  const params = [];
+  const p = (v) => { params.push(v); return `$${params.length}`; };
+  const where = ['j.is_active', ...locationConditions(query, p)];
   return q1(`
     SELECT
       COUNT(*)::int AS total,
@@ -80,14 +87,15 @@ export function kpis() {
       COUNT(*) FILTER (WHERE a.status IN ('Interviewing','Technical Test'))::int AS interviews,
       COUNT(*) FILTER (WHERE a.status = 'Offer')::int AS offers,
       COUNT(*) FILTER (WHERE ${OVERDUE})::int AS overdue
-    FROM jobs j LEFT JOIN applications a ON a.job_id = j.id
-    WHERE j.is_active`);
+    FROM jobs j JOIN companies c ON c.id = j.company_id LEFT JOIN applications a ON a.job_id = j.id
+    WHERE ${where.join(' AND ')}`, params);
 }
 
 export async function queryCompanies(query = {}) {
   const where = [];
   const params = [];
   const p = (v) => { params.push(v); return `$${params.length}`; };
+  where.push(...locationConditions(query, p));
   if (query.status === 'unchecked') where.push('c.scrape_status IS NULL');
   else if (query.status) where.push(`c.scrape_status = ${p(query.status)}`);
   if (query.careers === 'yes') where.push('c.careers_url IS NOT NULL');
@@ -95,17 +103,17 @@ export async function queryCompanies(query = {}) {
   if (query.it === 'true') where.push(`COALESCE(c.relevance,'IT') <> 'Non-IT'`);
   if (query.q) {
     const like = p(`%${String(query.q).toLowerCase()}%`);
-    where.push(`(lower(c.name) LIKE ${like} OR lower(COALESCE(c.website,'')) LIKE ${like} OR lower(COALESCE(c.category,'')) LIKE ${like} OR lower(COALESCE(c.status_note,'')) LIKE ${like})`);
+    where.push(`(lower(c.name) LIKE ${like} OR lower(COALESCE(c.website,'')) LIKE ${like} OR lower(COALESCE(c.category,'')) LIKE ${like} OR lower(COALESCE(c.status_note,'')) LIKE ${like} OR lower(COALESCE(c.address,'')) LIKE ${like})`);
   }
   return q(`
     SELECT c.id, c.name, c.website, c.careers_url AS "careersUrl", c.primary_email AS "primaryEmail",
       c.email_verified AS "emailVerified", c.hr_email AS "hrEmail", c.category, c.address, c.phone,
       c.relevance, c.website_status AS "websiteStatus", c.last_scraped_at AS "lastScrapedAt",
       c.scrape_status AS "scrapeStatus", c.status_note AS "statusNote", c.http_status AS "httpStatus",
-      c.ssl_ok AS "sslOk", c.ats_type AS "atsType", c.source,
+      c.ssl_ok AS "sslOk", c.ats_type AS "atsType", c.source, c.country, c.city, c.area,
       COUNT(j.id)::int AS "jobCount", COUNT(j.id) FILTER (WHERE j.is_new)::int AS "newCount"
     FROM companies c LEFT JOIN jobs j ON j.company_id = c.id AND j.is_active
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     GROUP BY c.id
-    ORDER BY CASE c.scrape_status WHEN 'active' THEN 0 WHEN 'error' THEN 1 WHEN 'no_roles' THEN 2 ELSE 3 END, lower(c.name)`, params);
+    ORDER BY ${query.sort === 'location' ? 'c.country NULLS LAST, c.city NULLS LAST, c.area NULLS LAST, ' : ''}CASE c.scrape_status WHEN 'active' THEN 0 WHEN 'error' THEN 1 WHEN 'no_roles' THEN 2 ELSE 3 END, lower(c.name)`, params);
 }

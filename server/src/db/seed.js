@@ -7,6 +7,7 @@ import { parseMatchingJobsHtml, parseCompaniesXlsx, findImportFiles } from './im
 import { normalizeCompanyName, normalizeUrl, hostOf, detectWorkMode } from '../services/normalize.js';
 import { isPlaceholderName, nameFromWebsite } from '../services/screen.js';
 import { upsertJob } from '../services/jobs.js';
+import { SEED_LOCATION } from '../services/locations.js';
 
 const RESUME_LABEL = { AI: 'the AI/ML resume', SDE: 'the Senior SDE resume', Both: 'both resumes' };
 
@@ -91,6 +92,7 @@ export async function seed({ markNew = false, log = console.log } = {}) {
         relevance: r.relevance,
         websiteStatus: r.websiteStatus,
         statusNote: r.careersNote || null,
+        ...SEED_LOCATION, // the bundled sheet and report cover Gulberg, Islamabad
       }, 'sheet');
     }
 
@@ -98,7 +100,7 @@ export async function seed({ markNew = false, log = console.log } = {}) {
     const resolveCompany = async (name, careers, extra = {}) => {
       let c = idx.find(name, careers);
       if (!c) {
-        c = await upsertCompany(tx, { name, careersUrl: normalizeUrl(careers), ...extra }, 'report');
+        c = await upsertCompany(tx, { name, careersUrl: normalizeUrl(careers), ...SEED_LOCATION, ...extra }, 'report');
         idx.add(c);
         stats.createdFromReport += 1;
       }

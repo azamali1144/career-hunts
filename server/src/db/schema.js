@@ -34,6 +34,10 @@ export const companies = pgTable('companies', {
   category: text('category'),
   address: text('address'),
   phone: text('phone'),
+  // Where the company sits: country > city > area (e.g. Pakistan > Islamabad > Gulberg).
+  country: text('country'),
+  city: text('city'),
+  area: text('area'),
   relevance: text('relevance'), // IT / Non-IT / Unclear (from the sheet)
   websiteStatus: text('website_status'),
   lastScrapedAt: ts('last_scraped_at'),
@@ -45,7 +49,11 @@ export const companies = pgTable('companies', {
   source: text('source').notNull().default('sheet'), // sheet | report | manual
   createdAt: created('created_at'),
   updatedAt: created('updated_at'),
-}, (t) => [uniqueIndex('companies_name_uq').on(t.name), index('companies_name_key_idx').on(t.nameKey)]);
+}, (t) => [
+  uniqueIndex('companies_name_uq').on(t.name),
+  index('companies_name_key_idx').on(t.nameKey),
+  index('companies_location_idx').on(t.country, t.city, t.area),
+]);
 
 export const jobs = pgTable('jobs', {
   id: id(),

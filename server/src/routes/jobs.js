@@ -10,7 +10,7 @@ import { deleteJob, deleteJobs, recheckJobs } from '../services/cleanup.js';
 export const jobsRouter = Router();
 
 jobsRouter.get('/', async (req, res) => res.json(await queryJobs(req.query)));
-jobsRouter.get('/kpis', async (_req, res) => res.json(await kpis()));
+jobsRouter.get('/kpis', async (req, res) => res.json(await kpis(req.query)));
 
 const CSV_COLS = ['company', 'title', 'matchedResume', 'fitScore', 'status', 'emailSent', 'emailSentAt', 'appliedAt', 'followUpDate', 'location', 'workMode', 'techStack', 'jobUrl', 'careersUrl', 'hrEmail', 'primaryEmail', 'fitReasoning', 'ingestedAt'];
 const csvCell = (v) => {

@@ -10,6 +10,7 @@ import { smtpEnabled } from './services/mailer.js';
 import { jobsRouter } from './routes/jobs.js';
 import { companiesRouter } from './routes/companies.js';
 import { settingsRouter } from './routes/settings.js';
+import { locationTree } from './services/locations.js';
 
 function timingSafeEqual(a, b) {
   const x = crypto.createHash('sha256').update(a).digest();
@@ -38,6 +39,7 @@ export function createApp() {
   app.use('/api/resumes', resumesRouter);
   app.use('/api/jobs', jobsRouter);
   app.use('/api/companies', companiesRouter);
+  app.get('/api/locations', async (_req, res) => res.json(await locationTree()));
   app.use('/api/settings', settingsRouter);
 
   // Production: serve the built SPA.

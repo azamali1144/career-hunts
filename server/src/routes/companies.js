@@ -6,13 +6,15 @@ import { queryCompanies } from '../services/queries.js';
 import { normalizeUrl, isEmail, normalizeCompanyName } from '../services/normalize.js';
 import { runScrape, publicState } from '../scraper/run.js';
 import { toInt, httpError } from './util.js';
+import { cleanPlace } from '../services/locations.js';
 
 export const companiesRouter = Router();
 
 companiesRouter.get('/', async (req, res) => res.json(await queryCompanies(req.query)));
 
-companiesRouter.get('/stats', async (_req, res) => {
-  const all = await queryCompanies({});
+companiesRouter.get('/stats', async (req, res) => {
+  const { country, city, area } = req.query;
+  const all = await queryCompanies({ country, city, area });
   const by = (k) => all.filter((c) => c.scrapeStatus === k).length;
   res.json({ total: all.length, withCareers: all.filter((c) => c.careersUrl).length, active: by('active'), noRoles: by('no_roles'), error: by('error'), unchecked: all.filter((c) => !c.scrapeStatus).length });
 });
@@ -34,6 +36,7 @@ const pick = (b) => {
     }
   }
   for (const k of ['category', 'address', 'phone', 'statusNote']) if (b[k] !== undefined) out[k] = b[k] || null;
+  for (const k of ['country', 'city', 'area']) if (b[k] !== undefined) out[k] = cleanPlace(b[k]);
   if (b.emailVerified !== undefined) out.emailVerified = Boolean(b.emailVerified);
   return out;
 };

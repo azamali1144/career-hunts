@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import pLimit from 'p-limit';
-import { and, eq, inArray, isNotNull, notInArray, or, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, notInArray, or, isNull, ne, sql } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
 import { companies, jobs, scrapeLogs } from '../db/schema.js';
 import { config } from '../config.js';
@@ -107,13 +107,21 @@ async function scrapeCompany(company) {
   return summary;
 }
 
-/** Run one sync over all companies that have a careers URL (or the given ids). */
-export async function runScrape({ trigger = 'manual', companyIds = null } = {}) {
+/** Optional country/city/area limit for a sync (case-insensitive). */
+function locationWhere(location = {}) {
+  const parts = ['country', 'city', 'area']
+    .filter((k) => location?.[k])
+    .map((k) => sql`lower(${companies[k]}) = lower(${String(location[k])})`);
+  return parts.length ? and(...parts) : undefined;
+}
+
+/** Run one sync over all companies that have a careers URL (or the given ids, or one location). */
+export async function runScrape({ trigger = 'manual', companyIds = null, location = null } = {}) {
   if (scrapeState.running) return { alreadyRunning: true, state: publicState() };
 
   const where = companyIds?.length
     ? inArray(companies.id, companyIds)
-    : and(isNotNull(companies.careersUrl), or(isNull(companies.relevance), ne(companies.relevance, 'Non-IT')));
+    : and(isNotNull(companies.careersUrl), or(isNull(companies.relevance), ne(companies.relevance, 'Non-IT')), locationWhere(location));
   // Claim the run before the first await so two clicks can't start two syncs.
   scrapeState.running = true;
   let targets;

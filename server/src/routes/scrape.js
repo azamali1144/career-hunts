@@ -12,7 +12,8 @@ export const scrapeRouter = Router();
 scrapeRouter.post('/run', (req, res) => {
   if (publicState().running) return res.status(409).json({ error: 'A sync is already running', state: publicState() });
   const companyIds = Array.isArray(req.body?.companyIds) ? req.body.companyIds.map(Number) : null;
-  runScrape({ trigger: 'manual', companyIds }).catch((e) => console.error('[scrape] failed', e));
+  const { country, city, area } = req.body || {};
+  runScrape({ trigger: 'manual', companyIds, location: { country, city, area } }).catch((e) => console.error('[scrape] failed', e));
   res.status(202).json({ started: true, state: publicState() });
 });
 

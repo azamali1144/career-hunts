@@ -1,0 +1,423 @@
+# Career Hunts
+
+A local-first job desk for software roles at Gulberg (Islamabad) companies. It keeps every
+company's careers page, every matching role and every application in one SQLite database,
+re-checks the careers pages on a schedule, and gives each job an **Apply studio** that produces
+an ATS-tailored resume, a cover letter and a short outreach email.
+
+![stack](https://img.shields.io/badge/node-22-339933) ![db](https://img.shields.io/badge/db-SQLite-003b57) ![ui](https://img.shields.io/badge/ui-React%20%2B%20Tailwind-0ea5e9)
+
+---
+
+## Contents
+
+1. [Features](#features)
+2. [How it works](#how-it-works)
+3. [Quick start (local)](#quick-start-local)
+4. [Configuration (.env)](#configuration-env)
+5. [Daily use](#daily-use)
+6. [Commands](#commands)
+7. [Deployment](#deployment)
+8. [API reference](#api-reference)
+9. [Project structure](#project-structure)
+10. [Data, privacy and backups](#data-privacy-and-backups)
+11. [Troubleshooting](#troubleshooting)
+12. [Known limitations](#known-limitations)
+
+---
+
+## Features
+
+**Job Feed**
+- KPI bar (Total matching roles, New today, Pending review, Applied, Emails sent, Interviews). Clicking a card filters the table.
+- Filters: resume (AI/ML, Senior SDE, Both), fit (Strong/Good/Partial), application status, email status, work mode (Islamabad on-site, Hybrid, Remote), free-text search.
+- Sorts: Newest ingested (default: `is_new DESC, ingested_at DESC, fit`), Best fit, Company A–Z, Application status.
+- Newly ingested rows get a warm tint, a 3px `#ff4f00` left border and a `NEW` pill. Opening a job, clicking Apply, changing its status or **Mark all as seen** clears the flag.
+- Inline status dropdown (Pending, Applied, Interviewing, Technical Test, Offer, Rejected, Ghosted) and a one-click **Email: Sent / Not Sent** pill that records `email_sent_at`.
+- Row checkboxes for bulk *Mark seen*, *Mark applied* and *Export CSV*.
+
+**Apply studio** (slide-over with three tabs)
+1. **ATS Resume**: pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you edit the summary, and downloads a PDF and DOCX named like `Azam_Senior_AI_Engineer_Convo.pdf`.
+2. **Cover Letter**: 2–3 real achievements from the resume tied to the job's stack. Editable inline, PDF download, copy text.
+3. **Outreach Email**: recipient from the company's HR email (preferred) or primary email, with an *Unverified* badge when the address was not seen on the company's site. Plain-English body under 110 words in 3 short paragraphs, with a live word count and banned-word check (no "delve", "thrilled", "leverage", ...). Copy, open in your mail app (`mailto:`), or send through SMTP with both PDFs attached.
+
+**Application Tracker**
+- Kanban pipeline by status with drag and drop. Overdue follow-ups are outlined in orange.
+- Detail panel per application: activity timeline (Ingested, Resume tailored, Cover letter, Applied, Email sent, Status changes, Follow-up set), markdown notes, follow-up date picker and re-download links for the exact files used.
+
+**Companies directory**
+- All 321 companies from the sheet, with scrape status (active / no matching roles / fetch error / not checked), last scrape time, HTTP status, SSL health, detected ATS, and published emails (verified or not).
+- Add a company, edit careers URLs and emails, or sync one company on demand.
+
+**Careers sync (scraper)**
+- Runs every 12 hours by default (editable in Settings) plus a **Sync Now** button with a live progress drawer.
+- 3 concurrent requests with random jitter, timeouts and polite user agent.
+- Structured adapters for Workable, JazzHR (applytojob.com), Pinpoint, Greenhouse, Lever and Frappe/ERPNext portals; schema.org `JobPosting` and heuristic HTML extraction for ordinary careers pages; optional headless Chromium for JS-only portals (SuccessFactors, PeopleSage and similar).
+- De-duplication on `company_id + normalised title + job_url`. New roles are inserted with `is_new = true`. Roles that disappear from a structured ATS feed are marked inactive. A failed fetch is recorded as an error, never as "no roles".
+- Every new role is scored against both resumes: `matched_resume` (AI / SDE / Both), `fit_score` (Strong / Good / Partial) and a short `fit_reasoning` with caveats (pay, location, seniority, stack gaps). Junior, intern, QA-only and non-engineering roles are skipped.
+
+**No made-up experience.** The tailoring engine only reorders what is already on your resume, adds a
+"Key skills for this role" line built from skills the resume already lists, and writes the job's spelling of a skill
+only when the resume has the same skill under a different spelling (for example `NodeJS` vs `Node.js`). Bullet
+wording is never changed. When Claude is enabled its output is checked, and any summary that names a skill not on
+the resume is rejected.
+
+---
+
+## How it works
+
+```
+               ┌──────────────── web/ (React SPA, Vite) ─────────────────┐
+               │ Job Feed · Apply studio · Tracker · Companies · Settings │
+               └──────────────▲───────────────────────────┬───────────────┘
+                              │ JSON + SSE (/api/*)       │
+┌─────────────────────────────┴───────────────────────────▼───────────────────────────────┐
+│ server/ (Node 22, Express 5)                                                            │
+│  routes/      jobs · companies · studio · resumes · scrape · settings                  │
+│  scraper/     node-cron scheduler → run.js → adapters (Workable, JazzHR, …, HTML)       │
+│  services/    fit scoring · keyword dictionary · resume text (pdf.js) · mailer · ai     │
+│  studio/      resume parser → tailor (ATS score) → PDF/DOCX render · cover letter · email│
+│  db/          Drizzle ORM schema + migrations + seed importers                          │
+└─────────────────────────────┬───────────────────────────────────────────────────────────┘
+                              ▼
+               data/jobs_tracker.db  ·  data/resumes/*.pdf  ·  data/generated/<jobId>/*
+```
+
+**Database tables** (`server/src/db/schema.js`)
+
+| Table | Purpose |
+|---|---|
+| `companies` | name, website, `careers_url`, `primary_email`, `email_verified`, `hr_email`, `last_scraped_at`, `scrape_status` (`active`/`no_roles`/`error`), `status_note`, HTTP/SSL health, ATS type |
+| `jobs` | `company_id`, `title`, `tech_stack`, `matched_resume`, `fit_score`, `fit_reasoning`, `location`, `work_mode`, `job_url`, `job_description_raw`, `is_new`, `is_active`, `ingested_at`, `updated_at` |
+| `applications` | `job_id`, `status`, `email_sent`, `email_sent_at`, `recipient_email`, `tailored_resume_path`, `cover_letter_path`, `email_subject`, `email_body`, `applied_at`, `follow_up_date`, `notes`, ATS scores |
+| `scrape_logs` | `run_at`, `companies_checked`, `new_jobs_found`, `errors_count`, `summary_json` |
+| `activity` | timeline events per job/application |
+| `resumes` | the two base resumes (extracted text and line layout) |
+| `settings` | cron expression, schedule on/off, seed time |
+
+**AI is optional.** With `ANTHROPIC_API_KEY` set, fit scoring, resume tailoring, cover letters and emails use Claude
+(`claude-opus-5-5` by default) with structured JSON output. Without a key, everything runs on the built-in keyword
+engine. If a Claude call fails, the app falls back to the local engine for that request.
+
+---
+
+## Quick start (local)
+
+### 1. Prerequisites
+
+- **Node.js 22 LTS** (20.11+ works). Check with `node -v`. On Windows use the official installer from nodejs.org.
+- **Git**.
+- Nothing else: `better-sqlite3` ships prebuilt binaries for Windows, macOS and Linux on Node 20/22. If your platform has no prebuilt binary, npm compiles it, which needs Python 3 and a C++ toolchain (Windows: "Desktop development with C++" from Visual Studio Build Tools).
+
+### 2. Install
+
+```bash
+git clone https://github.com/azamali1144/career-hunts.git
+cd career-hunts
+npm install
+cp .env.example .env            # Windows PowerShell: Copy-Item .env.example .env
+```
+
+### 3. Add your data (kept out of git)
+
+```
+data/import/Gulberg_Matching_Jobs.html                    # the matching-jobs report
+data/import/Gulberg_Companies_With_Careers_page.xlsx      # the companies sheet (any .xlsx name works)
+data/resumes/ai.pdf                                        # Azam_Resume.pdf  (AI/ML)
+data/resumes/sde.pdf                                       # Resume.pdf       (Senior SDE)
+```
+
+The resumes can also be uploaded later from **Settings** in the app.
+
+### 4. Create and seed the database
+
+```bash
+npm run db:migrate
+npm run db:seed
+# Seed complete: {"sheetRows":322,"companies":321,"jobsInserted":47,"noMatch":66,...}
+```
+
+The seed is idempotent (run it again and nothing is duplicated). The server also seeds automatically on first boot
+when the database is empty and the import files are present. Add `-- --mark-new` to flag the imported jobs as NEW:
+`npm run db:seed -- --mark-new`.
+
+### 5. Run
+
+**Development** (API with auto-reload on :4000, Vite with hot reload on :5173):
+
+```bash
+npm run dev
+```
+
+Open <http://localhost:5173>.
+
+**Production build on your machine** (one process serves the API and the built SPA):
+
+```bash
+npm start          # builds web/ then starts the server
+# or, if already built:
+npm run serve
+```
+
+Open <http://localhost:4000>.
+
+### 6. Optional: Claude, SMTP, headless browser
+
+Edit `.env`:
+
+```ini
+ANTHROPIC_API_KEY=sk-ant-...        # Claude for fit scoring, tailoring, letters, emails
+APPLICANT_NAME=Muhammad Azam        # name used in signatures and file names
+
+SMTP_HOST=smtp.gmail.com            # Gmail: needs an App Password, not your normal password
+SMTP_PORT=465                       # https://myaccount.google.com/apppasswords
+SMTP_SECURE=true
+SMTP_USER=you@gmail.com
+SMTP_PASS=xxxx xxxx xxxx xxxx
+SMTP_FROM=you@gmail.com
+
+SCRAPE_HEADLESS=true                # then: npx playwright install chromium
+```
+
+Restart the server after changing `.env`.
+
+---
+
+## Configuration (.env)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `4000` | HTTP port |
+| `HOST` | `127.0.0.1` | Bind address. `127.0.0.1` keeps the app private to your computer; `0.0.0.0` for Docker/servers |
+| `APP_PASSWORD` | empty | When set, every request needs HTTP Basic auth (any username, this password). **Set it before exposing the app.** |
+| `DATA_DIR` | `./data` | Database, resumes, imports and generated files |
+| `SCRAPE_CRON` | `0 */12 * * *` | Default sync schedule. The value saved in Settings overrides it |
+| `SCRAPE_CONCURRENCY` | `3` | Parallel careers-page requests |
+| `SCRAPE_TIMEOUT_MS` | `20000` | Per-request timeout |
+| `SCRAPE_HEADLESS` | `false` | Use Playwright Chromium for JS-rendered portals |
+| `ANTHROPIC_API_KEY` | empty | Enables Claude. Empty = local engine |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model id |
+| `APPLICANT_NAME` / `_EMAIL` / `_PHONE` / `_LINKEDIN` | empty | Overrides for generated documents (otherwise taken from the resume header) |
+| `SMTP_HOST` / `_PORT` / `_SECURE` / `_USER` / `_PASS` / `_FROM` | empty | Direct email sending |
+
+`.env` is git-ignored. Never commit API keys or SMTP passwords.
+
+---
+
+## Daily use
+
+1. **Sync Now** (top right) or wait for the 12-hour run. New roles land at the top of the feed with the NEW marker.
+2. Skim the **New today** KPI, open a role to read why it matched, then **Apply**.
+3. In the Apply studio: *Tailor resume* → check the ATS score and missing keywords → download the PDF. Generate the cover letter, edit if needed, download. Write the email, check the word count, then send (SMTP) or open your mail app and attach the two PDFs.
+4. Mark the email as sent; the status moves to **Applied**. Set a follow-up date.
+5. Track progress in **Application Tracker**: drag cards to *Interviewing*, *Technical Test*, *Offer*… and keep interview notes in markdown.
+6. Fix a broken careers link or add a new company in **Companies**, then sync that company only.
+
+---
+
+## Commands
+
+Run from the repository root.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | API (`node --watch`) + Vite dev server together |
+| `npm start` | Build the SPA, then serve API + SPA on `PORT` |
+| `npm run serve` | Serve without rebuilding |
+| `npm run build` | Build `web/dist` |
+| `npm run db:migrate` | Create/upgrade `data/jobs_tracker.db` |
+| `npm run db:seed` | Import the HTML report and the companies sheet (idempotent) |
+| `npm run db:reset` | Delete the database file (then migrate + seed again) |
+| `npm run scrape` | One sync from the terminal with a live log |
+| `npm run scrape -- 27 84` | Sync only company ids 27 and 84 |
+| `npm test` | Server unit tests (`node --test`) |
+| `npm run db:generate --workspace server` | Generate a new migration after editing `schema.js` |
+
+---
+
+## Deployment
+
+The app is a single Node process with a SQLite file, so any host with a **persistent disk** works. It is a personal
+tool: keep it bound to localhost, or set `APP_PASSWORD` and use HTTPS when it is reachable from the internet.
+
+### Option A: Docker Compose (any VPS or your PC)
+
+```bash
+cp .env.example .env               # fill in what you need; set APP_PASSWORD if exposing
+mkdir -p data/import data/resumes  # copy the import files and resumes here
+docker compose up -d --build
+docker compose logs -f
+```
+
+- App: <http://localhost:4000>. The compose file publishes the port on `127.0.0.1` only; remove that prefix to expose it on the network (after setting `APP_PASSWORD`).
+- Data lives in `./data` on the host (`/data` in the container). The database is created and seeded on first start.
+- Update: `git pull && docker compose up -d --build`.
+
+Plain Docker:
+
+```bash
+docker build -t career-hunts .
+docker run -d --name career-hunts -p 127.0.0.1:4000:4000 --env-file .env -v "$PWD/data:/data" career-hunts
+```
+
+The image does not include Chromium. For JS-rendered portals, run outside Docker with `SCRAPE_HEADLESS=true`, or extend
+the image with `npx playwright install --with-deps chromium`.
+
+### Option B: Ubuntu VPS with PM2 and Nginx (HTTPS)
+
+```bash
+# 1. Node 22 + tools
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs nginx
+sudo npm i -g pm2
+
+# 2. App
+git clone https://github.com/azamali1144/career-hunts.git && cd career-hunts
+npm ci
+cp .env.example .env && nano .env      # HOST=127.0.0.1, APP_PASSWORD=..., keys...
+# copy data/import/* and data/resumes/* (scp/rsync)
+npm run db:migrate && npm run db:seed
+npm run build
+
+# 3. Keep it running
+pm2 start "npm run serve" --name career-hunts
+pm2 save && pm2 startup                 # follow the printed command
+```
+
+`/etc/nginx/sites-available/career-hunts`:
+
+```nginx
+server {
+  server_name jobs.example.com;
+  location / {
+    proxy_pass http://127.0.0.1:4000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    # Server-sent events for the live sync drawer
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+  }
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/career-hunts /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo apt-get install -y certbot python3-certbot-nginx && sudo certbot --nginx -d jobs.example.com
+```
+
+### Option C: Railway / Render / Fly.io
+
+Deploy the Dockerfile and attach a **persistent volume** mounted at `/data` (without a volume the database is lost on
+every deploy). Set the environment variables in the dashboard, including `HOST=0.0.0.0` and `APP_PASSWORD`. Upload the
+import files and resumes to the volume, or upload the resumes from **Settings** and run `npm run db:seed` from a shell
+on the instance.
+
+### Option D: Windows, always on
+
+```powershell
+npm i -g pm2 pm2-windows-startup
+pm2-startup install
+npm run build
+pm2 start "npm run serve" --name career-hunts
+pm2 save
+```
+
+---
+
+## API reference
+
+All endpoints are under `/api` and return JSON.
+
+| Method & path | Description |
+|---|---|
+| `GET /health` | `{ ok, ai, smtp }` |
+| `GET /jobs` | Feed. Query: `resume`, `fit`, `status`, `email=sent\|not_sent`, `workMode`, `new`, `newToday`, `applied`, `interviews`, `overdue`, `q`, `companyId`, `ids`, `includeInactive`, `sort=newest\|fit\|company\|status\|followup` (lists are comma-separated) |
+| `GET /jobs/kpis` | KPI counts |
+| `GET /jobs/export.csv` | CSV of the same query |
+| `GET /jobs/:id` | Job + application + timeline + description |
+| `POST /jobs` | Add a job manually `{ companyId, title, jobUrl?, location?, techStack?, description? }` |
+| `PATCH /jobs/:id/seen` | Mark seen |
+| `POST /jobs/seen-all` | Mark all seen |
+| `POST /jobs/bulk` | `{ ids, action: "seen"\|"applied"\|"status", status? }` |
+| `PATCH /jobs/:id/application` | `{ status?, emailSent?, notes?, followUpDate?, recipientEmail? }` |
+| `GET /studio/:jobId` | Apply studio state |
+| `POST /studio/:jobId/resume` | Tailor `{ kind?: "AI"\|"SDE", summary?, headline? }` → ATS scores + files |
+| `POST /studio/:jobId/cover-letter` · `PUT` `{ text }` | Generate / save cover letter |
+| `POST /studio/:jobId/email` · `PUT` `{ subject, body, recipientEmail }` | Generate / save email |
+| `POST /studio/:jobId/email/send` | Send via SMTP with attachments |
+| `GET /studio/:jobId/files/resume.pdf\|resume.docx\|cover-letter.pdf` | Downloads |
+| `GET /resumes` · `GET /resumes/:kind` · `POST /resumes/:kind` (multipart `file`) | Base resumes |
+| `GET /companies` | Query: `q`, `status=active\|no_roles\|error\|unchecked`, `careers=yes\|no` |
+| `GET /companies/stats` | Counts |
+| `POST /companies` · `PATCH /companies/:id` | Add / edit |
+| `POST /companies/:id/scrape` | Sync one company |
+| `POST /scrape/run` | Start a sync (202), `409` if one is running |
+| `GET /scrape/status` · `GET /scrape/stream` (SSE) · `GET /scrape/logs` | Progress and history |
+| `GET /scrape/schedule` · `PUT /scrape/schedule` `{ cron?, enabled? }` | Cron settings |
+| `GET /settings` | Schedule, AI, SMTP, resumes |
+
+---
+
+## Project structure
+
+```
+career-hunts/
+├── server/
+│   ├── drizzle/                 SQL migrations (generated by drizzle-kit)
+│   ├── src/
+│   │   ├── index.js             boot: migrate → first-boot seed → resumes → cron → HTTP
+│   │   ├── app.js               Express app, optional Basic auth, static SPA
+│   │   ├── config.js            env + paths
+│   │   ├── db/                  schema, client, migrate, seed, importers (HTML + XLSX)
+│   │   ├── routes/              REST endpoints
+│   │   ├── scraper/             fetcher, ATS adapters, run loop, scheduler, CLI
+│   │   ├── services/            fit scoring, keywords, resumes, queries, mailer, Claude client
+│   │   └── studio/              resume parser, tailoring + ATS score, renderers, cover letter, email
+│   └── test/                    node:test unit tests
+├── web/
+│   └── src/                     React app (components/, lib/)
+├── data/                        runtime data (git-ignored)
+├── Dockerfile · docker-compose.yml
+└── .env.example
+```
+
+**Adding an ATS adapter**: add an object with `name`, `reliable`, `match(url, html)` and `list(url, html)` to
+`server/src/scraper/adapters/index.js` and include it in `ADAPTERS`. `list` returns `[{ title, url, location?, description? }]`.
+
+**Adding a skill keyword**: add a `K('Name', ['alias', ...], 'ai'|'sde'|'both')` entry in
+`server/src/services/keywords.js`. Fit scoring, the ATS score and tailoring pick it up automatically.
+
+---
+
+## Data, privacy and backups
+
+- Your resumes, the company sheet, the database and every generated document stay in `data/`, which git ignores.
+- Emails shown in the app come only from the sheet or the companies' own pages. The app never guesses addresses.
+- The scraper only requests the careers URLs in the database, three at a time with delays, and identifies itself as a personal job tracker.
+- With Claude enabled, the job text and your resume text are sent to the Anthropic API for scoring and writing.
+- **Backup**: stop the app and copy `data/`, or run `sqlite3 data/jobs_tracker.db ".backup data/backup.db"` while it runs.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `npm install` fails building `better-sqlite3` | Use Node 22 LTS (prebuilt binaries). Otherwise install Python 3 and a C++ toolchain. |
+| Feed is empty | Check `data/import/` has both files, then `npm run db:seed`. |
+| "resume has not been uploaded" | Upload in **Settings**, or put `ai.pdf` / `sde.pdf` in `data/resumes/` and restart. |
+| A company always shows *Fetch error* | Open the careers URL in a browser. Fix it in **Companies**. JS-only portals need `SCRAPE_HEADLESS=true` + `npx playwright install chromium`. |
+| SMTP "Invalid login" | Gmail needs 2-Step Verification and an App Password. |
+| Sync drawer does not update behind Nginx | Add `proxy_buffering off;` (see Nginx config above). |
+| Port 4000 in use | Set `PORT=4010` in `.env` (and `API_URL=http://localhost:4010` when running `npm run dev`). |
+
+---
+
+## Known limitations
+
+- Careers sites change often. The structured adapters (Workable, JazzHR, Pinpoint, Greenhouse, Lever, Frappe) are dependable; the generic HTML extraction is a heuristic and can miss roles or pick up a stray heading. Each new role is still checked by the fit engine before it reaches the feed.
+- The tailored PDF reproduces the base resume's structure (section order, headings, bullet groups, header alignment) in a clean single-column ATS layout using Inter; it does not copy every visual detail of the original design.
+- The local engine's tailoring and letters are template-based. Set `ANTHROPIC_API_KEY` for more natural writing.
+- Single user, no accounts. Use `APP_PASSWORD` and HTTPS for remote access.

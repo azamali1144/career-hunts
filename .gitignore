@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# Local data: database, resumes, generated documents and import files.
+# These hold personal details, so they never go into git.
+data/*
+!data/README.md
+!data/import/
+data/import/*
+!data/import/.gitkeep
+!data/resumes/
+data/resumes/*
+!data/resumes/.gitkeep
+
+*.log
+.DS_Store
+.vscode/
+.idea/
+playwright-report/

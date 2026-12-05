@@ -1,0 +1,21 @@
+{
+  "name": "career-hunts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Job discovery and application tracking for Gulberg (Islamabad) software companies: SQLite, scheduled career-page scraper, ATS resume tailoring and an Apply studio.",
+  "type": "module",
+  "workspaces": ["server", "web"],
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "dev": "npm run dev --workspace server & npm run dev --workspace web",
+    "dev:server": "npm run dev --workspace server",
+    "dev:web": "npm run dev --workspace web",
+    "build": "npm run build --workspace web",
+    "start": "npm run start --workspace server",
+    "db:migrate": "npm run db:migrate --workspace server",
+    "db:seed": "npm run db:seed --workspace server",
+    "db:reset": "npm run db:reset --workspace server",
+    "scrape": "npm run scrape --workspace server",
+    "test": "npm run test --workspace server"
+  }
+}

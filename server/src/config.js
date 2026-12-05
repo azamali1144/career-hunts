@@ -1,0 +1,47 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const ROOT = path.resolve(here, '..', '..');
+
+const dataDir = path.resolve(ROOT, process.env.DATA_DIR || 'data');
+
+export const config = {
+  port: Number(process.env.PORT || 4000),
+  dataDir,
+  dbFile: path.join(dataDir, 'jobs_tracker.db'),
+  importDir: path.join(dataDir, 'import'),
+  resumesDir: path.join(dataDir, 'resumes'),
+  generatedDir: path.join(dataDir, 'generated'),
+  webDist: path.join(ROOT, 'web', 'dist'),
+  migrationsDir: path.resolve(here, '..', 'drizzle'),
+  scrape: {
+    cron: process.env.SCRAPE_CRON || '0 */12 * * *',
+    concurrency: Number(process.env.SCRAPE_CONCURRENCY || 3),
+    timeoutMs: Number(process.env.SCRAPE_TIMEOUT_MS || 20000),
+    headless: /^(1|true|yes)$/i.test(process.env.SCRAPE_HEADLESS || ''),
+  },
+  ai: {
+    apiKey: process.env.ANTHROPIC_API_KEY || '',
+    model: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5',
+  },
+  applicant: {
+    name: process.env.APPLICANT_NAME || '',
+    email: process.env.APPLICANT_EMAIL || '',
+    phone: process.env.APPLICANT_PHONE || '',
+    linkedin: process.env.APPLICANT_LINKEDIN || '',
+  },
+  smtp: {
+    host: process.env.SMTP_HOST || '',
+    port: Number(process.env.SMTP_PORT || 465),
+    secure: !/^(0|false|no)$/i.test(process.env.SMTP_SECURE || 'true'),
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || '',
+  },
+};
+
+for (const dir of [config.dataDir, config.importDir, config.resumesDir, config.generatedDir]) {
+  fs.mkdirSync(dir, { recursive: true });
+}

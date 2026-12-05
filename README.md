@@ -51,6 +51,9 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 
 **Careers sync (scraper)**
 - Runs every 12 hours by default (editable in Settings) plus a **Sync Now** button with a live progress drawer.
+- Every listing is screened before it is scored. It is skipped when the title is not a real engineering role (QA/testing, IT admin, support, sales, project/product management, page headings), when it is junior/intern level, when it is built on a stack neither resume covers (Java, C#/.NET, Ruby on Rails, C/C++, Rust, Kotlin, Swift/iOS, Android, Flutter, Salesforce, SAP, Microsoft Dynamics and similar), or when less than a third of its listed stack is on your resumes.
+- **Delete** (trash icon on each row, or select rows → Delete) removes a job, its application and generated files. Deleted jobs are remembered and never re-added by a sync.
+- **Re-check feed** runs the same screening over everything already in the database, lists what fails with the reason, and removes it after you confirm. Jobs you already applied to, emailed, or moved past Pending are kept. From a terminal: `npm run jobs:recheck -- --dry` to list, `npm run jobs:recheck` to remove.
 - 3 concurrent requests with random jitter, timeouts and polite user agent.
 - Structured adapters for Workable, JazzHR (applytojob.com), Pinpoint, Greenhouse, Lever and Frappe/ERPNext portals; schema.org `JobPosting` and heuristic HTML extraction for ordinary careers pages; optional headless Chromium for JS-only portals (SuccessFactors, PeopleSage and similar).
 - De-duplication on `company_id + normalised title + job_url`. New roles are inserted with `is_new = true`. Roles that disappear from a structured ATS feed are marked inactive. A failed fetch is recorded as an error, never as "no roles".
@@ -231,6 +234,7 @@ Run from the repository root.
 | `npm run db:reset` | Delete the database file (then migrate + seed again) |
 | `npm run scrape` | One sync from the terminal with a live log |
 | `npm run scrape -- 27 84` | Sync only company ids 27 and 84 |
+| `npm run jobs:recheck` | Remove roles that don't fit your resumes (`-- --dry` to only list them) |
 | `npm test` | Server unit tests (`node --test`) |
 | `npm run db:generate --workspace server` | Generate a new migration after editing `schema.js` |
 

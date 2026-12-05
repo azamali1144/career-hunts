@@ -25,6 +25,24 @@ test('junior, QA and sales roles are rejected', () => {
 });
 
 test('gaps are reported, not invented', () => {
-  const r = evaluateFitLocal({ title: 'Senior .NET Developer', techStack: 'C#, ASP.NET, SQL Server, Azure' }, texts);
+  const r = evaluateFitLocal({ title: 'Senior Backend Engineer', techStack: 'Node.js, MongoDB, Redis, Kafka, GraphQL' }, texts);
+  assert.equal(r.matchedResume, 'SDE');
   assert.match(r.fitReasoning, /gaps:/);
+});
+
+test('off-stack, non-engineering and headline titles are rejected', () => {
+  for (const title of ['Java Developer', 'Senior .NET Developer', 'Ruby on Rails Engineer', 'Senior C++ Engineer', 'Rust Developer',
+    'Data Enrichment Specialist', 'IT Administrator', 'Test Manager - Microsoft Dynamics 365 (ERP)', 'AI-First Projects',
+    'From Solving an Everyday Challenge to Building Scalable AI Systems.']) {
+    assert.equal(evaluateFitLocal({ title }, texts).matchedResume, null, title);
+  }
+  const javaShop = evaluateFitLocal({ title: 'Senior Software Engineer', jobDescriptionRaw: 'Java 17, Spring Boot, Hibernate, Kafka' }, texts);
+  assert.equal(javaShop.matchedResume, null);
+  const nodeShop = evaluateFitLocal({ title: 'Senior Software Engineer', jobDescriptionRaw: 'Node.js, TypeScript, AWS; Java is a plus' }, texts);
+  assert.equal(nodeShop.matchedResume, 'SDE');
+});
+
+test('little overlap with the resumes is rejected', () => {
+  const r = evaluateFitLocal({ title: 'Senior Software Engineer', techStack: 'Go, gRPC, Cassandra, Terraform, Snowflake, dbt' }, texts);
+  assert.equal(r.matchedResume, null);
 });

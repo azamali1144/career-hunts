@@ -1,5 +1,5 @@
 import { config } from '../config.js';
-import { getSetting, setSetting } from '../scraper/scheduler.js';
+import { getSetting, setSetting } from './settingsStore.js';
 
 /**
  * Personal details used on cover letters. Stored in the local database (Settings drawer),

@@ -1,8 +1,10 @@
-import { ExternalLink, Wand2, AlertCircle } from 'lucide-react';
+import { useState } from 'react';
+import { ExternalLink, Wand2, AlertCircle, Trash2 } from 'lucide-react';
 import { Button, NewBadge, ResumeTag, FitTag, StatusSelect, EmailPill, Empty, cx } from './ui.jsx';
 import { fmtDate, isOverdue } from '../lib/format.js';
 
-export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, loading }) {
+export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, loading }) {
+  const [confirmId, setConfirmId] = useState(null);
   const allOn = jobs.length > 0 && jobs.every((j) => selected.has(j.id));
   const toggleAll = () => setSelected(allOn ? new Set() : new Set(jobs.map((j) => j.id)));
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -58,6 +60,15 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
                     </a>
                   )}
                   <Button size="sm" variant="solid" onClick={() => onApply(j)}><Wand2 className="size-3.5" />Apply</Button>
+                  {onDelete && (confirmId === j.id ? (
+                    <button type="button" onClick={() => { setConfirmId(null); onDelete(j); }} onBlur={() => setConfirmId(null)} autoFocus className="inline-flex h-8 items-center gap-1 rounded-md bg-red-600 px-2 text-[12.5px] font-medium text-white hover:bg-red-700" title="Remove this job and don't add it again">
+                      <Trash2 className="size-3.5" />Delete?
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => setConfirmId(j.id)} className="inline-flex size-8 items-center justify-center rounded-md text-mut hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950" aria-label="Delete job" title="Delete job">
+                      <Trash2 className="size-4" />
+                    </button>
+                  ))}
                 </div>
               </td>
             </tr>

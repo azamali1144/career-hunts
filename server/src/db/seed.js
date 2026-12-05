@@ -4,6 +4,8 @@ import { companies, settings } from './schema.js';
 import { config } from '../config.js';
 import { parseMatchingJobsHtml, parseCompaniesXlsx, findImportFiles } from './importers.js';
 import { normalizeCompanyName, normalizeUrl, hostOf, detectWorkMode } from '../services/normalize.js';
+import { isPlaceholderName, nameFromWebsite } from '../services/screen.js';
+import { isDismissed } from '../services/cleanup.js';
 import { upsertJob } from '../services/jobs.js';
 
 const RESUME_LABEL = { AI: 'the AI/ML resume', SDE: 'the Senior SDE resume', Both: 'both resumes' };
@@ -76,7 +78,7 @@ export async function seed({ markNew = false, log = console.log } = {}) {
   sqlite.transaction(() => {
     for (const r of sheet) {
       upsertCompany({
-        name: r.name,
+        name: isPlaceholderName(r.name) ? nameFromWebsite(r.website) || r.name : r.name,
         website: r.website,
         careersUrl: r.careersUrl,
         primaryEmail: r.primaryEmail,
@@ -117,6 +119,7 @@ export async function seed({ markNew = false, log = console.log } = {}) {
         `Matched to ${RESUME_LABEL[j.m] || j.m} on ${j.stack}.`,
         j.note ? `Caveat: ${j.note}.` : null,
       ].filter(Boolean).join(' ');
+      if (isDismissed(c.id, j.title)) continue;
       const { created } = upsertJob({
         companyId: c.id,
         title: j.title,

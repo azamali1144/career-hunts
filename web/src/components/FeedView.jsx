@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCheck, Download, Eye, Send } from 'lucide-react';
+import { CheckCheck, Download, Eye, Send, Trash2, Filter } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { KpiBar } from './KpiBar.jsx';
 import { Filters } from './Filters.jsx';
@@ -16,6 +16,8 @@ export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
   const [selected, setSelected] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [recheck, setRecheck] = useState(null);
+  const [busy, setBusy] = useState('');
   const toast = useToast();
   useEffect(() => { if (preset) { setFilters({ q: preset.q }); setKpiFilter({ key: null, filter: {} }); } }, [preset]);
 
@@ -43,6 +45,26 @@ export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
     try { await api.bulk(ids, action); toast(`${label}: ${ids.length} role(s)`); setSelected(new Set()); load(); } catch (e) { toast(e.message, 'error'); }
   };
 
+  const remove = async (job) => {
+    setJobs((xs) => xs.filter((x) => x.id !== job.id));
+    try { await api.deleteJob(job.id); toast(`Deleted "${job.title}"`); load(); bump?.('tracker'); } catch (e) { toast(e.message, 'error'); load(); }
+  };
+
+  const bulkDelete = async () => {
+    const ids = [...selected];
+    try { const r = await api.bulk(ids, 'delete'); toast(`Deleted ${r.deleted} role(s)`); setSelected(new Set()); load(); bump?.('tracker'); } catch (e) { toast(e.message, 'error'); }
+  };
+
+  const runRecheck = async (apply) => {
+    setBusy('recheck');
+    try {
+      const r = await api.recheck(!apply);
+      if (apply) { toast(`Removed ${r.removed} role(s) that don't fit your resumes`); setRecheck(null); load(); bump?.('tracker'); }
+      else if (!r.toRemove.length) { toast('Every role in the feed passes the check'); setRecheck(null); }
+      else setRecheck(r);
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); }
+  };
+
   const markAllSeen = async () => {
     const { updated } = await api.markAllSeen();
     toast(`Marked ${updated} role(s) as seen`);
@@ -60,17 +82,32 @@ export function FeedView({ preset, reloadKey, onApply, onOpen, bump }) {
             <Button size="sm" onClick={() => bulk('seen', 'Marked seen')}><Eye className="size-4" />Mark seen</Button>
             <Button size="sm" onClick={() => bulk('applied', 'Marked applied')}><Send className="size-4" />Mark applied</Button>
             <a href={api.exportUrl({ ids: [...selected] })} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-card px-2.5 text-[13px] font-medium hover:border-ink"><Download className="size-4" />Export CSV</a>
+            <Button size="sm" onClick={bulkDelete} className="hover:border-red-600 hover:text-red-600"><Trash2 className="size-4" />Delete</Button>
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear selection</Button>
           </>
         ) : (
           <>
             <Button size="sm" variant="ghost" onClick={markAllSeen} disabled={!kpis?.unseen}><CheckCheck className="size-4" />Mark all as seen{kpis?.unseen ? ` (${kpis.unseen})` : ''}</Button>
             <a href={api.exportUrl(params)} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium hover:bg-sunk"><Download className="size-4" />Export view</a>
+            <Button size="sm" variant="ghost" onClick={() => runRecheck(false)} busy={busy === 'recheck'} title="Find roles that don't match your resumes"><Filter className="size-4" />Re-check feed</Button>
           </>
         )}
       </div>
+      {recheck && (
+        <div className="rounded-lg border border-line bg-card p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex-1 text-sm"><b>{recheck.toRemove.length}</b> of {recheck.checked} roles don't fit your resumes.{recheck.keptBecauseActedOn.length ? ` ${recheck.keptBecauseActedOn.length} more would fail but are kept because you already acted on them.` : ''}</div>
+            <Button size="sm" variant="solid" onClick={() => runRecheck(true)} busy={busy === 'recheck'} className="bg-red-600 hover:bg-red-700"><Trash2 className="size-4" />Remove {recheck.toRemove.length}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setRecheck(null)}>Cancel</Button>
+          </div>
+          <ul className="mt-3 max-h-64 space-y-1 overflow-auto text-[13px]">
+            {recheck.toRemove.map((r) => <li key={r.id}><b>{r.title}</b> <span className="text-mut">· {r.company} · {r.reason}</span></li>)}
+          </ul>
+        </div>
+      )}
       <ErrorNote error={error} />
       <JobTable
+        onDelete={remove}
         jobs={jobs}
         loading={loading}
         selected={selected}

@@ -12,7 +12,8 @@
     "db:seed": "node --env-file-if-exists=../.env src/db/seed.js",
     "db:reset": "node --env-file-if-exists=../.env src/db/reset.js",
     "scrape": "node --env-file-if-exists=../.env src/scraper/cli.js",
-    "test": "node --test"
+    "test": "node --test",
+    "jobs:recheck": "node --env-file-if-exists=../.env src/db/recheck.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

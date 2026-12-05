@@ -1,6 +1,7 @@
 import { extractSkills, skillDomain } from './keywords.js';
 import { claudeJson, withFallback } from './ai.js';
 import { resumeTexts, RESUME_LABEL } from './resumes.js';
+import { screenJob } from './screen.js';
 
 const TECH_TITLE = /\b(engineer|developer|architect|devops|sre|full[ -]?stack|back[ -]?end|front[ -]?end|programmer|software|data|ai|ml|machine learning|llm|cto|head of engineering|technical lead|tech lead|team lead|platform|cloud|solutions?)\b/i;
 const NON_TECH = /\b(sales|recruit(er|ment)|talent acquisition|hr\b|human resources|marketing|seo|ppc|content writer|accountant|finance|admin(istrative)? (officer|assistant)|receptionist|call cent(er|re)|customer support|bpo|graphic designer|ui\/ux|ux|designer|video editor|business development|bdm|coordinator|office boy|driver)\b/i;
@@ -13,6 +14,8 @@ export function evaluateFitLocal(job, texts = resumeTexts()) {
   const title = job.title || '';
   const jd = [title, job.techStack, job.jobDescriptionRaw].filter(Boolean).join('\n');
   const caveats = [];
+  const screen = screenJob(job, texts);
+  if (!screen.ok) return { matchedResume: null, fitScore: null, fitReasoning: screen.reason };
 
   if (NON_TECH.test(title) && !TECH_TITLE.test(title.replace(NON_TECH, ''))) {
     return { matchedResume: null, fitScore: null, fitReasoning: 'Not an engineering role.' };
@@ -104,7 +107,8 @@ ${texts.SDE || '(not provided)'}
     },
     {
       type: 'text',
-      text: `Decide which resume fits the posting: "AI", "SDE", "Both" (AI role that also needs the SDE stack) or "None" (non-engineering, junior/intern, QA-only, or no real overlap).
+      text: `Decide which resume fits the posting: "AI", "SDE", "Both" (AI role that also needs the SDE stack) or "None" (non-engineering, junior/intern, QA/testing, IT/admin/support, project or product management, or no real overlap).
+Answer "None" when the role is built on a language or platform that neither resume lists (for example Java, C#/.NET, Ruby on Rails, C/C++, Rust, Kotlin, Swift/iOS, Android, Flutter, Salesforce, SAP, Microsoft Dynamics), even if it is senior.
 fit_score: "Strong" (senior level and most of the stack is on the resume), "Good" (solid overlap, some gaps), "Partial" (relevant but notable gaps), "None" when matched_resume is "None".
 fit_reasoning: one or two plain sentences, under 45 words: the overlapping skills, then caveats (pay band, location, seniority, stack gaps). Only cite skills that actually appear in the resume.`,
     },
@@ -122,5 +126,7 @@ ${(job.jobDescriptionRaw || '').slice(0, 12000) || 'n/a'}`;
 
 export async function evaluateFit(job) {
   const texts = resumeTexts();
+  const screen = screenJob(job, texts);
+  if (!screen.ok) return { matchedResume: null, fitScore: null, fitReasoning: screen.reason };
   return withFallback(() => evaluateFitClaude(job, texts), () => evaluateFitLocal(job, texts), 'fit');
 }

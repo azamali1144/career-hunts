@@ -5,6 +5,7 @@ import { jobs, activity, APP_STATUSES } from '../db/schema.js';
 import { queryJobs, getJobRow, kpis } from '../services/queries.js';
 import { updateApplication } from '../services/applications.js';
 import { toInt, httpError } from './util.js';
+import { deleteJob, deleteJobs, recheckJobs } from '../services/cleanup.js';
 
 export const jobsRouter = Router();
 
@@ -33,6 +34,7 @@ jobsRouter.post('/bulk', (req, res) => {
   const ids = (req.body?.ids || []).map(Number).filter(Number.isFinite);
   const { action, status } = req.body || {};
   if (!ids.length) throw httpError(400, 'No ids');
+  if (action === 'delete') return res.json(deleteJobs(ids));
   if (action === 'seen') {
     db.update(jobs).set({ isNew: false }).where(inArray(jobs.id, ids)).run();
   } else if (action === 'applied' || action === 'status') {
@@ -41,6 +43,15 @@ jobsRouter.post('/bulk', (req, res) => {
     for (const id of ids) updateApplication(id, { status: next });
   } else throw httpError(400, 'Unknown action');
   res.json({ updated: ids.length });
+});
+
+/** Re-run the screening rules over the feed. ?dryRun=1 only lists what would be removed. */
+jobsRouter.post('/recheck', (req, res) => res.json(recheckJobs({ dryRun: /^(1|true)$/.test(String(req.query.dryRun || req.body?.dryRun || '')) })));
+
+jobsRouter.delete('/:id', (req, res) => {
+  const r = deleteJob(toInt(req.params.id));
+  if (!r.deleted) throw httpError(404, 'Job not found');
+  res.json(r);
 });
 
 jobsRouter.get('/:id', (req, res) => {

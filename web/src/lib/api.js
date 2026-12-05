@@ -30,6 +30,8 @@ export const api = {
   exportUrl: (params) => `/api/jobs/export.csv${qs(params)}`,
   markSeen: (id) => request('PATCH', `/api/jobs/${id}/seen`, { isNew: false }),
   markAllSeen: () => request('POST', '/api/jobs/seen-all'),
+  deleteJob: (id) => request('DELETE', `/api/jobs/${id}`),
+  recheck: (dryRun) => request('POST', `/api/jobs/recheck${dryRun ? '?dryRun=1' : ''}`),
   bulk: (ids, action, status) => request('POST', '/api/jobs/bulk', { ids, action, status }),
   updateApplication: (id, patch) => request('PATCH', `/api/jobs/${id}/application`, patch),
   addJob: (data) => request('POST', '/api/jobs', data),

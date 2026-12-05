@@ -1,20 +1,11 @@
 import cron from 'node-cron';
-import { eq } from 'drizzle-orm';
-import { db } from '../db/client.js';
-import { settings } from '../db/schema.js';
+import { getSetting, setSetting } from '../services/settingsStore.js';
 import { config } from '../config.js';
 import { runScrape } from './run.js';
 
 let task = null;
 
-export function getSetting(key, fallback = null) {
-  return db.select().from(settings).where(eq(settings.key, key)).get()?.value ?? fallback;
-}
-
-export function setSetting(key, value) {
-  db.insert(settings).values({ key, value: String(value) })
-    .onConflictDoUpdate({ target: settings.key, set: { value: String(value) } }).run();
-}
+export { getSetting, setSetting };
 
 export const scheduleInfo = () => ({
   cron: getSetting('scrape_cron', config.scrape.cron),

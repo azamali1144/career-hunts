@@ -9,6 +9,7 @@ import { jitter, closeBrowser } from './fetcher.js';
 import { findExistingJob, upsertJob } from '../services/jobs.js';
 import { evaluateFit } from '../services/fit.js';
 import { extractSkills } from '../services/keywords.js';
+import { isDismissed } from '../services/cleanup.js';
 
 export const scrapeEvents = new EventEmitter();
 scrapeEvents.setMaxListeners(50);
@@ -49,6 +50,10 @@ async function scrapeCompany(company) {
       upsertJob({ companyId: company.id, title: p.title, jobUrl: p.url, location: p.location, jobDescriptionRaw: p.description }, { markNew: false });
       seenIds.push(existing.id);
       summary.matched += 1;
+      continue;
+    }
+    if (isDismissed(company.id, p.title)) {
+      summary.skipped += 1;
       continue;
     }
     const techStack = p.techStack || extractSkills(`${p.title}\n${p.description || ''}`).slice(0, 12).join(', ') || null;

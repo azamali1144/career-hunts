@@ -1,0 +1,126 @@
+import { extractSkills, skillDomain } from './keywords.js';
+import { claudeJson, withFallback } from './ai.js';
+import { resumeTexts, RESUME_LABEL } from './resumes.js';
+
+const TECH_TITLE = /\b(engineer|developer|architect|devops|sre|full[ -]?stack|back[ -]?end|front[ -]?end|programmer|software|data|ai|ml|machine learning|llm|cto|head of engineering|technical lead|tech lead|team lead|platform|cloud|solutions?)\b/i;
+const NON_TECH = /\b(sales|recruit(er|ment)|talent acquisition|hr\b|human resources|marketing|seo|ppc|content writer|accountant|finance|admin(istrative)? (officer|assistant)|receptionist|call cent(er|re)|customer support|bpo|graphic designer|ui\/ux|ux|designer|video editor|business development|bdm|coordinator|office boy|driver)\b/i;
+const QA_ONLY = /\b(qa|sqa|quality assurance|tester|sdet|test engineer)\b/i;
+const JUNIOR = /\b(junior|jr\.?|intern(ship)?|trainee|fresh(er)?|graduate|entry[- ]level|associate)\b/i;
+const AI_TITLE = /\b(ai|ml|machine learning|llm|genai|generative|nlp|data scien(ce|tist)|deep learning|computer vision|agentic|prompt)\b/i;
+
+/** Local, deterministic fit engine (no API). Never claims a skill the resume does not list. */
+export function evaluateFitLocal(job, texts = resumeTexts()) {
+  const title = job.title || '';
+  const jd = [title, job.techStack, job.jobDescriptionRaw].filter(Boolean).join('\n');
+  const caveats = [];
+
+  if (NON_TECH.test(title) && !TECH_TITLE.test(title.replace(NON_TECH, ''))) {
+    return { matchedResume: null, fitScore: null, fitReasoning: 'Not an engineering role.' };
+  }
+  if (QA_ONLY.test(title) && !/\bdeveloper\b/i.test(title)) {
+    return { matchedResume: null, fitScore: null, fitReasoning: 'QA/test role; neither resume targets QA.' };
+  }
+  if (JUNIOR.test(title)) {
+    return { matchedResume: null, fitScore: null, fitReasoning: 'Junior/intern level; both resumes are 10+ years senior.' };
+  }
+  if (!TECH_TITLE.test(title) && !extractSkills(jd).length) {
+    return { matchedResume: null, fitScore: null, fitReasoning: 'Could not identify an engineering role from the posting.' };
+  }
+
+  const jdSkills = extractSkills(jd);
+  const score = {};
+  for (const kind of ['AI', 'SDE']) {
+    const have = new Set(extractSkills(texts[kind] || ''));
+    const matched = jdSkills.filter((s) => have.has(s));
+    score[kind] = { matched, missing: jdSkills.filter((s) => !have.has(s)), coverage: jdSkills.length ? matched.length / jdSkills.length : 0, hasResume: Boolean(texts[kind]) };
+  }
+  const aiSkillCount = jdSkills.filter((s) => skillDomain(s) === 'ai').length;
+  const aiRole = AI_TITLE.test(title) || aiSkillCount >= 2;
+  const sdeSkillCount = jdSkills.filter((s) => skillDomain(s) !== 'ai').length;
+
+  let matchedResume;
+  if (aiRole && sdeSkillCount >= 3 && score.SDE.coverage >= 0.5) matchedResume = 'Both';
+  else if (aiRole) matchedResume = 'AI';
+  else if (score.AI.coverage > score.SDE.coverage + 0.25 && score.AI.hasResume) matchedResume = 'AI';
+  else matchedResume = 'SDE';
+
+  const best = matchedResume === 'Both'
+    ? (score.AI.coverage >= score.SDE.coverage ? score.AI : score.SDE)
+    : score[matchedResume];
+
+  const senior = /\b(senior|sr\.?|lead|principal|staff|architect|head|manager|cto)\b/i.test(title);
+  let fitScore;
+  if (!jdSkills.length) {
+    fitScore = senior ? 'Good' : 'Partial';
+    caveats.push('stack not specified in the posting');
+  } else if (best.coverage >= 0.6 && senior) fitScore = 'Strong';
+  else if (best.coverage >= 0.6 || (best.coverage >= 0.4 && senior)) fitScore = 'Good';
+  else fitScore = 'Partial';
+
+  const loc = String(job.location || '');
+  if (loc && !/pakistan|islamabad|rawalpindi|lahore|karachi|remote/i.test(loc)) caveats.push(`location ${loc}`);
+  const yrs = jd.match(/(\d{1,2})\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:years|yrs)/i);
+  if (yrs && Number(yrs[1]) > 12) caveats.push(`asks for ${yrs[1]}+ years`);
+  if (/pkr\s*\d{1,2}k|\b(10|15|20)k\s*(pkr|rs)/i.test(jd)) caveats.push('low listed pay');
+  if (best.missing.length) caveats.push(`gaps: ${best.missing.slice(0, 4).join(', ')}`);
+  if (!best.hasResume) caveats.push('resume not uploaded yet, score is title-based');
+
+  const label = matchedResume === 'Both' ? 'both resumes' : `the ${RESUME_LABEL[matchedResume]}`;
+  const why = best.matched.length
+    ? `Matches ${label} on ${best.matched.slice(0, 6).join(', ')}${best.matched.length > 6 ? ` (+${best.matched.length - 6} more)` : ''}.`
+    : `Engineering role routed to ${label}.`;
+  return {
+    matchedResume,
+    fitScore,
+    fitReasoning: caveats.length ? `${why} Caveats: ${caveats.join('; ')}.` : why,
+  };
+}
+
+const FIT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['matched_resume', 'fit_score', 'fit_reasoning'],
+  properties: {
+    matched_resume: { type: 'string', enum: ['AI', 'SDE', 'Both', 'None'] },
+    fit_score: { type: 'string', enum: ['Strong', 'Good', 'Partial', 'None'] },
+    fit_reasoning: { type: 'string' },
+  },
+};
+
+export async function evaluateFitClaude(job, texts = resumeTexts()) {
+  const system = [
+    {
+      type: 'text',
+      text: `You screen job postings for one candidate who has two resumes.
+AI resume (for AI/ML, LLM, agentic and data roles):
+<ai_resume>
+${texts.AI || '(not provided)'}
+</ai_resume>
+SDE resume (for senior backend/full-stack/cloud roles):
+<sde_resume>
+${texts.SDE || '(not provided)'}
+</sde_resume>`,
+      cache_control: { type: 'ephemeral' },
+    },
+    {
+      type: 'text',
+      text: `Decide which resume fits the posting: "AI", "SDE", "Both" (AI role that also needs the SDE stack) or "None" (non-engineering, junior/intern, QA-only, or no real overlap).
+fit_score: "Strong" (senior level and most of the stack is on the resume), "Good" (solid overlap, some gaps), "Partial" (relevant but notable gaps), "None" when matched_resume is "None".
+fit_reasoning: one or two plain sentences, under 45 words: the overlapping skills, then caveats (pay band, location, seniority, stack gaps). Only cite skills that actually appear in the resume.`,
+    },
+  ];
+  const user = `Company: ${job.companyName || ''}
+Title: ${job.title}
+Location: ${job.location || 'n/a'}
+Stack: ${job.techStack || 'n/a'}
+Description:
+${(job.jobDescriptionRaw || '').slice(0, 12000) || 'n/a'}`;
+  const out = await claudeJson({ system, user, schema: FIT_SCHEMA, maxTokens: 4000, effort: 'low' });
+  if (out.matched_resume === 'None') return { matchedResume: null, fitScore: null, fitReasoning: out.fit_reasoning };
+  return { matchedResume: out.matched_resume, fitScore: out.fit_score === 'None' ? 'Partial' : out.fit_score, fitReasoning: out.fit_reasoning };
+}
+
+export async function evaluateFit(job) {
+  const texts = resumeTexts();
+  return withFallback(() => evaluateFitClaude(job, texts), () => evaluateFitLocal(job, texts), 'fit');
+}

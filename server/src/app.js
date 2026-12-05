@@ -1,0 +1,28 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import { config } from './config.js';
+import { scrapeRouter } from './routes/scrape.js';
+
+export function createApp() {
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/api/health', (_req, res) => res.json({ ok: true, ai: Boolean(config.ai.apiKey), smtp: Boolean(config.smtp.host) }));
+  app.use('/api/scrape', scrapeRouter);
+
+  // Production: serve the built SPA.
+  if (fs.existsSync(config.webDist)) {
+    app.use(express.static(config.webDist, { index: false, maxAge: '1h' }));
+    app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(config.webDist, 'index.html')));
+  }
+
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    const status = err.status || 500;
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: err.message || 'Server error' });
+  });
+  return app;
+}

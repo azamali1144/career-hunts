@@ -1,0 +1,154 @@
+import { EventEmitter } from 'node:events';
+import pLimit from 'p-limit';
+import { and, eq, inArray, isNotNull, notInArray, or, isNull, ne } from 'drizzle-orm';
+import { db, nowIso } from '../db/client.js';
+import { companies, jobs, scrapeLogs } from '../db/schema.js';
+import { config } from '../config.js';
+import { collectPostings } from './adapters/index.js';
+import { jitter, closeBrowser } from './fetcher.js';
+import { findExistingJob, upsertJob } from '../services/jobs.js';
+import { evaluateFit } from '../services/fit.js';
+import { extractSkills } from '../services/keywords.js';
+
+export const scrapeEvents = new EventEmitter();
+scrapeEvents.setMaxListeners(50);
+
+export const scrapeState = {
+  running: false,
+  runId: null,
+  trigger: null,
+  startedAt: null,
+  total: 0,
+  done: 0,
+  current: [],
+  newJobs: 0,
+  errors: 0,
+  log: [],
+};
+
+function emit(event) {
+  const entry = { at: nowIso(), ...event };
+  if (event.type === 'company') {
+    scrapeState.log.unshift(entry);
+    scrapeState.log = scrapeState.log.slice(0, 400);
+  }
+  scrapeEvents.emit('event', { ...entry, state: publicState() });
+}
+
+export const publicState = () => ({ ...scrapeState, log: scrapeState.log.slice(0, 60) });
+
+async function scrapeCompany(company) {
+  const result = await collectPostings(company.careersUrl);
+  const summary = { companyId: company.id, name: company.name, ats: result.ats, status: result.status, found: result.postings.length, newJobs: [], matched: 0, skipped: 0, error: result.error || null };
+  const seenIds = [];
+
+  for (const p of result.postings) {
+    if (!p.title) continue;
+    const existing = findExistingJob(company.id, p.title, p.url);
+    if (existing) {
+      upsertJob({ companyId: company.id, title: p.title, jobUrl: p.url, location: p.location, jobDescriptionRaw: p.description }, { markNew: false });
+      seenIds.push(existing.id);
+      summary.matched += 1;
+      continue;
+    }
+    const techStack = p.techStack || extractSkills(`${p.title}\n${p.description || ''}`).slice(0, 12).join(', ') || null;
+    const fit = await evaluateFit({ companyName: company.name, title: p.title, location: p.location, techStack, jobDescriptionRaw: p.description });
+    if (!fit.matchedResume) {
+      summary.skipped += 1;
+      continue;
+    }
+    const { job } = upsertJob({
+      companyId: company.id,
+      title: p.title,
+      jobUrl: p.url,
+      location: p.location,
+      techStack,
+      jobDescriptionRaw: p.description,
+      matchedResume: fit.matchedResume,
+      fitScore: fit.fitScore,
+      fitReasoning: fit.fitReasoning,
+    }, { markNew: true, source: `scraper (${result.ats})` });
+    seenIds.push(job.id);
+    summary.matched += 1;
+    summary.newJobs.push({ id: job.id, title: job.title, fit: fit.fitScore, resume: fit.matchedResume });
+  }
+
+  // Structured ATS feeds are authoritative: roles that vanished are closed.
+  if (result.reliable && !result.error) {
+    db.update(jobs).set({ isActive: false, updatedAt: nowIso() })
+      .where(and(eq(jobs.companyId, company.id), seenIds.length ? notInArray(jobs.id, seenIds) : undefined)).run();
+  }
+
+  const scrapeStatus = result.error ? 'error' : summary.matched ? 'active' : 'no_roles';
+  const note = result.error
+    ? `Fetch failed: ${result.error}`
+    : summary.matched
+      ? `${summary.matched} matching role(s) of ${summary.found} listed`
+      : summary.found ? `${summary.found} role(s) listed, none matching` : 'No roles found on careers page';
+  db.update(companies).set({
+    lastScrapedAt: nowIso(),
+    scrapeStatus,
+    statusNote: note,
+    httpStatus: result.status || null,
+    sslOk: result.sslOk,
+    atsType: result.ats,
+    updatedAt: nowIso(),
+  }).where(eq(companies.id, company.id)).run();
+  return summary;
+}
+
+/** Run one sync over all companies that have a careers URL (or the given ids). */
+export async function runScrape({ trigger = 'manual', companyIds = null } = {}) {
+  if (scrapeState.running) return { alreadyRunning: true, state: publicState() };
+
+  const where = companyIds?.length
+    ? inArray(companies.id, companyIds)
+    : and(isNotNull(companies.careersUrl), or(isNull(companies.relevance), ne(companies.relevance, 'Non-IT')));
+  const targets = db.select().from(companies).where(where).all().filter((c) => c.careersUrl);
+
+  const log = db.insert(scrapeLogs).values({ trigger }).returning().get();
+  Object.assign(scrapeState, { running: true, runId: log.id, trigger, startedAt: nowIso(), total: targets.length, done: 0, current: [], newJobs: 0, errors: 0, log: [] });
+  emit({ type: 'start', total: targets.length });
+
+  const limit = pLimit(config.scrape.concurrency);
+  const results = [];
+  const work = targets.map((c) => limit(async () => {
+    await jitter();
+    scrapeState.current.push(c.name);
+    emit({ type: 'progress', company: c.name });
+    let s;
+    try {
+      s = await scrapeCompany(c);
+    } catch (err) {
+      s = { companyId: c.id, name: c.name, found: 0, newJobs: [], error: err.message };
+      db.update(companies).set({ lastScrapedAt: nowIso(), scrapeStatus: 'error', statusNote: `Scraper error: ${err.message}` }).where(eq(companies.id, c.id)).run();
+    }
+    results.push(s);
+    scrapeState.current = scrapeState.current.filter((n) => n !== c.name);
+    scrapeState.done += 1;
+    scrapeState.newJobs += s.newJobs.length;
+    if (s.error) scrapeState.errors += 1;
+    emit({ type: 'company', company: c.name, found: s.found, newJobs: s.newJobs, error: s.error, ats: s.ats });
+  }));
+
+  await Promise.all(work);
+  await closeBrowser().catch(() => {});
+
+  const summary = {
+    newJobs: results.flatMap((r) => r.newJobs.map((j) => ({ ...j, company: r.name }))),
+    errors: results.filter((r) => r.error).map((r) => ({ company: r.name, error: r.error })),
+    perCompany: results.map(({ name, ats, found, matched, error }) => ({ name, ats, found, matched, error })),
+  };
+  db.update(scrapeLogs).set({
+    finishedAt: nowIso(),
+    companiesChecked: results.length,
+    newJobsFound: summary.newJobs.length,
+    errorsCount: summary.errors.length,
+    summaryJson: JSON.stringify(summary),
+  }).where(eq(scrapeLogs.id, log.id)).run();
+
+  scrapeState.running = false;
+  scrapeState.current = [];
+  emit({ type: 'done', newJobs: summary.newJobs.length, errors: summary.errors.length, checked: results.length });
+  return { runId: log.id, checked: results.length, newJobs: summary.newJobs.length, errors: summary.errors.length };
+}

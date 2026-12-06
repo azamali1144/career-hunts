@@ -46,6 +46,12 @@ export function hostOf(url) {
   }
 }
 
+/** Careers links that point at LinkedIn, Facebook, job boards or forms: a sync can't read roles from them. */
+export function isSocialJobsUrl(url) {
+  const h = hostOf(url);
+  return Boolean(h && /(^|\.)(linkedin\.com|facebook\.com|fb\.com|instagram\.com|indeed\.com|rozee\.pk|glassdoor\.com|mustakbil\.com|google\.com|forms\.gle|twitter\.com|x\.com)$/i.test(h));
+}
+
 export function detectWorkMode(location = '') {
   const l = String(location).toLowerCase();
   if (/hybrid/.test(l)) return 'Hybrid';

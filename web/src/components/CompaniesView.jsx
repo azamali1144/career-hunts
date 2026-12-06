@@ -23,6 +23,11 @@ const FILTERS = [
   { value: 'unchecked', label: 'Not checked' },
 ];
 
+const PAGE = 250;
+const SOCIAL = /^https?:\/\/([a-z0-9-]+\.)*(linkedin\.com|facebook\.com|fb\.com|instagram\.com|indeed\.com|rozee\.pk|glassdoor\.com|mustakbil\.com|google\.com|forms\.gle|twitter\.com|x\.com)(\/|$)/i;
+const SITE_NAME = { linkedin: 'LinkedIn', facebook: 'Facebook', fb: 'Facebook', instagram: 'Instagram', indeed: 'Indeed', rozee: 'Rozee.pk', glassdoor: 'Glassdoor', mustakbil: 'Mustakbil', google: 'a Google Form', forms: 'a Google Form', twitter: 'X', x: 'X' };
+const hostName = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+
 const real = (v) => (v && v !== NONE ? v : '');
 
 function CompanyForm({ company, loc, onClose, onSaved }) {
@@ -66,6 +71,7 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
   const [careersOnly, setCareersOnly] = useState(true);
   const [edit, setEdit] = useState(null);
   const [importing, setImporting] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
   const [error, setError] = useState(null);
   const toast = useToast();
   const where = locParams(loc);
@@ -74,6 +80,8 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
   const load = () => Promise.all([api.companies({ q, status, careers: careersOnly ? 'yes' : undefined, ...where }), api.companyStats(where)])
     .then(([r, s]) => { setRows(r); setStats(s); setError(null); }).catch(setError);
   useEffect(() => { const t = setTimeout(load, q ? 200 : 0); return () => clearTimeout(t); }, [q, status, careersOnly, reloadKey, loc]);
+  useEffect(() => setLimit(PAGE), [q, status, careersOnly, loc]);
+  let budget = limit; // rows still to render; long lists show PAGE at a time
 
   const scrape = async (c) => {
     try { await api.scrapeCompany(c.id); toast(`Syncing ${c.name}…`); } catch (e) { toast(e.message, 'error'); }
@@ -83,7 +91,7 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
         <h2 className="text-xl font-medium">Companies in {locLabel(loc)}</h2>
-        {stats && <span className="text-sm text-mut">{stats.total} companies · {stats.withCareers} careers pages · <b className="text-acc">{stats.active}</b> with matching roles · {stats.noRoles} without · {stats.error} errors</span>}
+        {stats && <span className="text-sm text-mut">{stats.total} companies · {stats.withCareers} careers pages{stats.onLinkedIn ? ` · ${stats.onLinkedIn} hire on LinkedIn` : ''} · <b className="text-acc">{stats.active}</b> with matching roles · {stats.noRoles} without · {stats.error} errors</span>}
       </div>
       <PlaceStrip tree={tree} sel={loc} setSel={setLoc} />
       <div className="flex flex-wrap items-center gap-2">
@@ -106,7 +114,11 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
               <th className="px-3 py-2.5 font-medium">Company</th><th className="px-3 py-2.5 font-medium">Status</th><th className="px-3 py-2.5 font-medium">Careers page health</th><th className="px-3 py-2.5 font-medium">Emails</th><th className="px-3 py-2.5 font-medium">Last scraped</th><th className="px-3 py-2.5"><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody>
-              {groups.map((g) => (
+              {groups.map((g) => {
+              if (budget <= 0) return null;
+              const shown = g.rows.slice(0, budget);
+              budget -= shown.length;
+              return (
               <Fragment key={g.key ?? 'all'}>
               {g.key && (
                 <tr className="border-b border-line bg-sunk/70">
@@ -116,24 +128,29 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
                   </th>
                 </tr>
               )}
-              {g.rows.map((c) => {
+              {shown.map((c) => {
                 const st = STATUS[c.scrapeStatus];
                 return (
                   <tr key={c.id} className="border-b border-line align-top last:border-0 hover:bg-sunk/60">
                     <td className="max-w-[300px] px-3 py-3">
                       <div className="font-semibold">{c.name}</div>
                       <div className="flex flex-wrap gap-x-3 text-[12.5px] text-mut">
-                        {c.website && <a href={c.website} target="_blank" rel="noreferrer" className="underline">{new URL(c.website).hostname.replace(/^www\./, '')}</a>}
+                        {c.website && <a href={c.website} target="_blank" rel="noreferrer" className="underline">{hostName(c.website)}</a>}
                         {c.category && <span>{c.category}</span>}
                       </div>
                     </td>
                     <td className="max-w-[280px] px-3 py-3">
-                      {st ? <Pill className={st.cls}>{st.label}</Pill> : <Pill className="border-dashed border-line text-mut" title={c.relevance === 'Non-IT' ? 'Category looks non-IT, so syncs skip it' : undefined}>{c.relevance === 'Non-IT' ? 'Non-IT, skipped' : c.lastScrapedAt ? 'No careers page' : 'Not checked'}</Pill>}
+                      {st ? <Pill className={st.cls}>{st.label}</Pill> : c.careersUrl && SOCIAL.test(c.careersUrl) ? <Pill className="border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300" title="Jobs are posted on LinkedIn or social media, which a sync can't read">Hires on LinkedIn</Pill> : <Pill className="border-dashed border-line text-mut" title={c.relevance === 'Non-IT' ? 'Category looks non-IT, so syncs skip it' : undefined}>{c.relevance === 'Non-IT' ? 'Non-IT, skipped' : c.lastScrapedAt || (!c.careersUrl && c.careersCheckedAt) ? 'No careers page' : 'Not checked'}</Pill>}
                       {c.jobCount > 0 && <button onClick={() => onFilterJobs(c)} className="ml-2 text-[12.5px] underline">{c.jobCount} role{c.jobCount > 1 ? 's' : ''}{c.newCount ? ` (${c.newCount} new)` : ''}</button>}
-                      {c.statusNote && <div className="mt-1 text-[12.5px] text-mut">{c.statusNote}</div>}
+                      {c.statusNote && !/^Jobs are posted on LinkedIn/.test(c.statusNote) && <div className="mt-1 text-[12.5px] text-mut">{c.statusNote}</div>}
                     </td>
                     <td className="px-3 py-3 text-[13px]">
-                      {c.careersUrl ? (
+                      {c.careersUrl && SOCIAL.test(c.careersUrl) ? (
+                        <>
+                          <a href={c.careersUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Jobs on {SITE_NAME[hostName(c.careersUrl).split('.').slice(-2)[0]] || hostName(c.careersUrl)}<ExternalLink className="size-3 shrink-0" /></a>
+                          <div className="mt-1 text-[12px] text-mut">Not synced: open the link to check</div>
+                        </>
+                      ) : c.careersUrl ? (
                         <>
                           <a href={c.careersUrl} target="_blank" rel="noreferrer" className="inline-flex max-w-[240px] items-center gap-1 truncate underline">{c.careersUrl.replace(/^https?:\/\/(www\.)?/, '')}<ExternalLink className="size-3 shrink-0" /></a>
                           <div className="mt-1 flex flex-wrap gap-1.5 text-[12px] text-mut">
@@ -161,11 +178,19 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
                 );
               })}
               </Fragment>
-              ))}
+              );
+              })}
             </tbody>
           </table>
         )}
       </div>
+      {rows.length > limit && (
+        <div className="flex items-center justify-center gap-3 text-sm">
+          <span className="text-mut">Showing {limit} of {rows.length}</span>
+          <Button size="sm" onClick={() => setLimit((l) => l + PAGE * 2)}>Show {Math.min(PAGE * 2, rows.length - limit)} more</Button>
+          <Button size="sm" variant="ghost" onClick={() => setLimit(rows.length)}>Show all</Button>
+        </div>
+      )}
       {importing && (
         <ImportCompanies
           loc={loc}
@@ -173,7 +198,10 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
           onDone={(r) => {
             toast(`Imported ${r.added} compan${r.added === 1 ? 'y' : 'ies'}`);
             // Show what was just added: its city, all companies (most have no careers page yet).
-            if (r.added && r.location.city) setLoc({ country: r.location.country, city: r.location.city, ...(r.location.area ? { area: r.location.area } : {}) });
+            // Jump to the imported city (or its country when the file held several cities).
+            const [city, country = r.location.country] = r.byCity.length === 1 ? r.byCity[0].place.split(', ') : [];
+            if (r.added && city) setLoc({ country, city, ...(r.location.area ? { area: r.location.area } : {}) });
+            else if (r.added) setLoc({ country: r.location.country });
             setCareersOnly(false);
             bump?.();
           }}

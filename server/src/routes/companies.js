@@ -10,6 +10,7 @@ import { normalizeUrl, isEmail, normalizeCompanyName } from '../services/normali
 import { runScrape, publicState } from '../scraper/run.js';
 import { toInt, httpError } from './util.js';
 import { cleanPlace } from '../services/locations.js';
+import { isSocialJobsUrl } from '../services/normalize.js';
 
 export const companiesRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
@@ -38,7 +39,7 @@ companiesRouter.get('/stats', async (req, res) => {
   const { country, city, area } = req.query;
   const all = await queryCompanies({ country, city, area });
   const by = (k) => all.filter((c) => c.scrapeStatus === k).length;
-  res.json({ total: all.length, withCareers: all.filter((c) => c.careersUrl).length, active: by('active'), noRoles: by('no_roles'), error: by('error'), unchecked: all.filter((c) => !c.scrapeStatus).length });
+  res.json({ total: all.length, withCareers: all.filter((c) => c.careersUrl && !isSocialJobsUrl(c.careersUrl)).length, onLinkedIn: all.filter((c) => isSocialJobsUrl(c.careersUrl)).length, active: by('active'), noRoles: by('no_roles'), error: by('error'), unchecked: all.filter((c) => !c.scrapeStatus).length });
 });
 
 const pick = (b) => {

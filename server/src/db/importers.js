@@ -58,7 +58,7 @@ export function mapCompanyRows(headerRow, dataRows) {
     websiteFixed: col('website (checked/fixed)', 'website (checked', 'checked/fixed'),
     websiteStatus: col('website status'),
     email: col('primary email', 'email', 'e-mail'),
-    emailCheck: col('primary email check'),
+    emailCheck: col('primary email check', 'email check'),
     careers: col('careers page', 'careers', 'career page', 'jobs page'),
     hr: col('hiring manager email', 'hr email', 'hiring'),
     relevance: col('relevance'),

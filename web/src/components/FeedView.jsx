@@ -7,7 +7,7 @@ import { Filters } from './Filters.jsx';
 import { JobTable } from './JobTable.jsx';
 import { Button, ErrorNote } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
-import { locParams, groupKey } from '../lib/location.js';
+import { locParams, locLabel, groupKey } from '../lib/location.js';
 
 export function FeedView({ loc, setLoc, tree, preset, reloadKey, onApply, onOpen, bump }) {
   const [filters, setFilters] = useState({});
@@ -117,6 +117,7 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, onApply, onOpen
       <ErrorNote error={error} />
       <JobTable
         groupOf={canGroup && grouped ? (j) => groupKey(loc, j) : null}
+        emptyText={kpis && !kpis.total && Object.keys(where).length ? `No matching roles in ${locLabel(loc)} yet. Press Sync Now to read the careers pages there.` : null}
         onDelete={remove}
         jobs={jobs}
         loading={loading}

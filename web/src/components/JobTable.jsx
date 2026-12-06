@@ -20,14 +20,14 @@ export function groupRows(rows, groupOf) {
     .sort((a, b) => LAST.test(a.key) - LAST.test(b.key) || b.rows.length - a.rows.length || a.key.localeCompare(b.key));
 }
 
-export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, loading, groupOf }) {
+export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, loading, groupOf, emptyText }) {
   const [confirmId, setConfirmId] = useState(null);
   const groups = useMemo(() => groupRows(jobs, groupOf), [jobs, groupOf]);
   const allOn = jobs.length > 0 && jobs.every((j) => selected.has(j.id));
   const toggleAll = () => setSelected(allOn ? new Set() : new Set(jobs.map((j) => j.id)));
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
-  if (!loading && !jobs.length) return <div className="rounded-lg border border-line bg-card"><Empty>No roles match these filters.</Empty></div>;
+  if (!loading && !jobs.length) return <div className="rounded-lg border border-line bg-card"><Empty>{emptyText || 'No roles match these filters.'}</Empty></div>;
 
   return (
     <div className="overflow-x-auto rounded-lg border border-line bg-card">

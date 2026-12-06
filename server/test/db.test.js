@@ -119,3 +119,30 @@ test('company import adds new places once and skips companies already listed', {
   const isb = tree.countries.find((c) => c.country === 'Pakistan').cities.find((c) => c.city === 'Islamabad');
   assert.deepEqual(isb.areas.map((a) => a.area).sort(), ['Blue Area', 'G-9', 'I-8']);
 });
+
+test('city sheets: metro towns, generic names, LinkedIn links and place spelling', { skip }, async () => {
+  const { mapCompanyRows } = await import('../src/db/importers.js');
+  const { importCompanies, normalizeRelevance } = await import('../src/services/companyImport.js');
+  assert.equal(normalizeRelevance('Non-IT (check)'), 'Non-IT');
+  assert.equal(normalizeRelevance('Freelancer / unclear (check)'), 'Unclear');
+  assert.equal(normalizeRelevance('IT'), 'IT');
+  const header = ['Business Name', 'Area', 'Area Source', 'City', 'Region', 'Country', 'Category', 'Address', 'Phone', 'Website', 'Website Status', 'Careers Page', 'HR Email', 'Email', 'Email Check', 'Relevance'];
+  const data = [
+    ['Taxila Soft', 'Taxila', 'address', 'Taxila', 'Punjab', 'Pakistan', 'Software company', 'GT Road, Taxila', '0300 1111111', 'https://taxilasoft.example', 'Verified', 'None found on site', null, 'hi@taxilasoft.example', 'Shown on company site', 'IT'],
+    ['Software House', 'Saddar', 'address', 'Rawalpindi', 'Punjab', 'Pakistan', 'Software company', 'Bank Road, Saddar', '0300 2222222', null, 'No website on Maps', null, null, null, null, 'IT'],
+    ['Software House', 'Saddar', 'address', 'Rawalpindi', 'Punjab', 'Pakistan', 'Software company', 'Kashmir Road, Saddar', '0300 3333333', null, 'No website on Maps', null, null, null, null, 'IT'],
+    ['Pindi Links', 'saddar', 'address', 'Rawalpindi', 'Punjab', 'Pakistan', 'Software company', 'Mall Road', null, 'https://pindilinks.example', 'Verified', 'https://www.linkedin.com/company/pindilinks/jobs/', null, null, null, 'Non-IT (check)'],
+    ['Somewhere Co', 'Rawalpindi (exact area unknown)', 'map pin', 'Rawalpindi', 'Punjab', 'Pakistan', 'IT services', '', null, 'https://somewhere.example', 'Verified', 'https://somewhere.example/careers', null, null, null, 'IT'],
+  ];
+  const rows = mapCompanyRows(header, data);
+  assert.equal(rows[0].emailVerified, true);
+  const s = await importCompanies(rows, {});
+  assert.equal(s.added, 5, 'two different "Software House" shops are both kept');
+  assert.equal(s.onLinkedIn, 1);
+  const got = await m.q(`SELECT name, city, area, relevance, careers_checked_at IS NOT NULL AS checked FROM companies WHERE city = 'Rawalpindi' ORDER BY id`);
+  assert.deepEqual(got.map((c) => [c.city, c.area]), [['Rawalpindi', 'Taxila'], ['Rawalpindi', 'Saddar'], ['Rawalpindi', 'Saddar'], ['Rawalpindi', 'Saddar'], ['Rawalpindi', null]]);
+  assert.equal(got[3].relevance, 'Non-IT');
+  assert.equal(got[0].checked, true, 'researched without a careers page: no immediate website hunt');
+  assert.equal(got[4].checked, false);
+  assert.equal((await importCompanies(rows, {})).added, 0, 're-import adds nothing');
+});

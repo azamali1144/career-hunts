@@ -110,7 +110,7 @@ export async function queryCompanies(query = {}) {
       c.email_verified AS "emailVerified", c.hr_email AS "hrEmail", c.category, c.address, c.phone,
       c.relevance, c.website_status AS "websiteStatus", c.last_scraped_at AS "lastScrapedAt",
       c.scrape_status AS "scrapeStatus", c.status_note AS "statusNote", c.http_status AS "httpStatus",
-      c.ssl_ok AS "sslOk", c.ats_type AS "atsType", c.source, c.country, c.city, c.area,
+      c.ssl_ok AS "sslOk", c.ats_type AS "atsType", c.source, c.country, c.city, c.area, c.careers_checked_at AS "careersCheckedAt",
       COUNT(j.id)::int AS "jobCount", COUNT(j.id) FILTER (WHERE j.is_new)::int AS "newCount"
     FROM companies c LEFT JOIN jobs j ON j.company_id = c.id AND j.is_active
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}

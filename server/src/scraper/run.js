@@ -6,6 +6,7 @@ import { companies, jobs, scrapeLogs } from '../db/schema.js';
 import { config } from '../config.js';
 import { collectPostings } from './adapters/index.js';
 import { findCareersPage } from './discover.js';
+import { isSocialJobsUrl } from '../services/normalize.js';
 import { jitter, closeBrowser } from './fetcher.js';
 import { upsertJob } from '../services/jobs.js';
 import { findDuplicate } from '../services/dedupe.js';
@@ -61,6 +62,11 @@ async function discoverCareers(company) {
 }
 
 async function scrapeCompany(company) {
+  if (company.careersUrl && isSocialJobsUrl(company.careersUrl)) {
+    // LinkedIn and similar need a login and forbid scraping: leave the link for the user to open.
+    await db.update(companies).set({ lastScrapedAt: nowIso(), scrapeStatus: null, statusNote: 'Jobs are posted on LinkedIn or social media; open the link to check', updatedAt: nowIso() }).where(eq(companies.id, company.id));
+    return { companyId: company.id, name: company.name, ats: 'social', found: 0, newJobs: [], matched: 0, skipped: 0, error: null };
+  }
   if (!company.careersUrl) {
     const found = await discoverCareers(company);
     if (!found.url) return { companyId: company.id, name: company.name, ats: null, found: 0, newJobs: [], matched: 0, skipped: 0, error: null, discovered: false };
@@ -161,7 +167,8 @@ export async function runScrape({ trigger = 'manual', companyIds = null, locatio
   let targets;
   let log;
   try {
-    targets = (await db.select().from(companies).where(where)).filter((c) => c.careersUrl || c.website);
+    targets = (await db.select().from(companies).where(where))
+      .filter((c) => (c.careersUrl || c.website) && (companyIds?.length || !isSocialJobsUrl(c.careersUrl)));
     log = await one(db.insert(scrapeLogs).values({ trigger }).returning());
   } catch (err) {
     scrapeState.running = false;

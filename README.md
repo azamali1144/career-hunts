@@ -30,10 +30,10 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 
 **Locations**
 - Every company has a **country, city and area** (for example Pakistan › Islamabad › Gulberg). The first 321 companies are tagged Pakistan › Islamabad › Gulberg.
-- The **location switcher** in the top bar lists All locations › country › city › area with company, role and new-role counts. The choice is remembered and applies to the Job Feed, KPIs, Tracker, Companies and **Sync Now** (which then syncs only that place).
+- The **location switcher** in the top bar lists All locations › country › city › area with company, role and new-role counts; cities fold open to their areas, and you can type to find an area. The choice is remembered and applies to the Job Feed, KPIs, Tracker, Companies and **Sync Now** (which then syncs only that place).
 - Cards under the switcher show the places one level down (cities of a country, areas of a city) with their counts; click one to drill in.
 - The Job Feed and Companies lists are grouped by city or area with a count per section (turn grouping off in the feed with the checkbox).
-- **Import list** (Companies) adds a CSV or Excel company list for a new city or area; see [Adding a new city or area](#adding-a-new-city-or-area).
+- **Import list** (Companies) adds a CSV or Excel company list for a new city or area; see [Loading the Pakistan city lists](#loading-the-pakistan-city-lists) and [Adding a new country, city or area](#adding-a-new-country-city-or-area).
 
 **Job Feed**
 - KPI bar (Total matching roles, New today, Pending review, Applied, Emails sent, Interviews). Clicking a card filters the table.
@@ -267,15 +267,34 @@ Restart the server after changing `.env`.
 5. Track progress in **Application Tracker**: drag cards to *Interviewing*, *Technical Test*, *Offer*… and keep interview notes in markdown.
 6. Fix a broken careers link or add a new company in **Companies**, then sync that company only.
 
-### Adding a new city or area
+### Loading the Pakistan city lists
 
-1. Get the company list as CSV or Excel with a header row. Recognised columns (any order, loose names): **Business Name** (or Company / Name), **Website**, Careers Page, Category, Address, Phone, Email, HR Email, and optionally **Country**, **City**, **Area**. A Google Maps export or a sheet like the Gulberg one works as is.
-2. **Companies → Import list**, choose the file, type the **City** (for example `Rawalpindi`) and, for a single-area list, the **Area**. Leave Area empty for a whole-city list: each company's area is read from its address (Islamabad sectors such as F-7 or I-8, Blue Area, DHA, Bahria Town, Saddar, Johar Town, Clifton…); the rest go under "Other areas". Columns in the file win over the form.
-3. **Preview** shows how many companies are new, per area, and which are already in the database. A company counts as already listed when its website (or careers page) has the same domain, or its name matches ignoring "Pvt Ltd", "Inc" and similar, in any city. Those are never added twice and keep their original location; blank fields (website, careers page, emails, phone) are filled from the new list.
-4. **Import**. The app switches to the new city. Categories that are clearly not IT (construction, real estate, restaurants, schools…) are marked Non-IT and left out of syncs.
-5. Press **Sync Now**. For companies with a website but no careers page, the sync looks for one (a careers/jobs link on the home page, a hosted job board such as Workable or Lever, or `/careers`, `/jobs`), saves it, then reads the roles from it. A company where nothing is found is checked again after 14 days.
+The five city sheets (`Islamabad_Companies_Careers.xlsx`, `Rawalpindi_…`, `Lahore_…`, `Karachi_…`, `Faisalabad_…`, about 3,650 companies) carry Country, City and Area columns, so they load in one step:
 
-From a terminal: `npm run companies:import -- path/to/list.xlsx --city Rawalpindi [--area "Saddar"] [--country Pakistan] [--dry]`.
+```bash
+# put the five .xlsx files in data/import/cities/ (git-ignored), then
+npm run companies:import -- data/import/cities --dry   # preview: new vs already listed, per city
+npm run companies:import -- data/import/cities         # import
+```
+
+Or in the app: **Companies → Import list**, one file at a time, leaving City and Area empty. Running it again adds nothing.
+The location switcher then shows Pakistan › Islamabad / Karachi / Lahore / Faisalabad / Rawalpindi, each with its areas
+(Islamabad sectors such as G-11 or F-7, Blue Area, NSTP; DHA, Clifton, Gulshan-e-Iqbal; Johar Town, Gulberg; …).
+Towns in the Rawalpindi list (Taxila, Wah Cantt, Gujar Khan, Kahuta, Murree) are areas of Rawalpindi.
+
+After importing, pick a city and press **Sync Now** to read its careers pages (about 700 own careers pages across the five cities;
+a whole-country sync takes a while, so sync one city at a time if you like). Companies whose only jobs link is LinkedIn or
+Facebook (about 600) keep that link, marked **Hires on LinkedIn**: those sites need a login and forbid scraping, so open the link yourself.
+
+### Adding a new country, city or area
+
+1. Get the company list as CSV or Excel with a header row. Recognised columns (any order, loose names): **Business Name** (or Company / Name), **Website**, Careers Page, Category, Address, Phone, Email, Email Check, HR Email, Website Status, Relevance, and optionally **Country**, **City**, **Area**. A Google Maps export, the Gulberg sheet and the city sheets all work as is.
+2. **Companies → Import list**, choose the file. Fill **Country** / **City** / **Area** only when the file has no such columns: a City you type wins over the file and other towns in the file become its areas; an empty Area is taken from the file or read from each address (Islamabad sectors such as F-7 or I-8, Blue Area, DHA, Bahria Town, Saddar, Johar Town, Clifton…); the rest go under "Other areas". Place names keep one spelling ("dha" joins "DHA").
+3. **Preview** shows how many companies are new, per city and area, and which are already in the database. A company counts as already listed when its website (or careers page) has the same domain anywhere, or it has the same name (ignoring "Pvt Ltd", "Inc"…) in the same city and the websites don't disagree. Generic Maps names such as "Software House" must also share the phone or address. Already-listed companies are never added twice and keep their location; their blank fields (website, careers page, emails, phone) are filled from the new list.
+4. **Import**. The app switches to the new city. Relevance labels such as "Non-IT (check)" or "Category unclear" become Non-IT / Unclear; Non-IT companies are left out of syncs.
+5. Press **Sync Now**. For companies with a website but no careers page that were not researched in the sheet, the sync looks for one (a careers/jobs link on the home page, a hosted job board such as Workable or Lever, or `/careers`, `/jobs`), saves it, then reads the roles from it. A company where nothing is found is checked again after 14 days.
+
+From a terminal: `npm run companies:import -- <file-or-folder>... [--country Pakistan] [--city Rawalpindi] [--area "Saddar"] [--dry]`.
 
 ### How duplicates are kept out
 
@@ -302,7 +321,7 @@ Run from the repository root.
 | `npm run build` | Build `web/dist` |
 | `npm run db:migrate` | Create/upgrade the PostgreSQL tables |
 | `npm run db:seed` | Import the HTML report and the companies sheet (idempotent) |
-| `npm run companies:import -- file.xlsx --city Lahore [--area "Johar Town"] [--dry]` | Import a company list for a city or area (`--dry` to preview) |
+| `npm run companies:import -- data/import/cities [--dry]` | Import company lists (files or a folder; `--city`, `--area`, `--country` when the file has no such columns; `--dry` to preview) |
 | `npm run db:import-sqlite` | One-time copy of the old SQLite database into PostgreSQL (`-- --replace` to empty PostgreSQL first) |
 | `npm run db:reset -- --yes` | Drop every table (then migrate + seed again) |
 | `npm run scrape` | One sync from the terminal with a live log |

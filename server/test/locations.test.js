@@ -6,6 +6,9 @@ test('cleanPlace tidies case and spaces but keeps mixed case', () => {
   assert.equal(cleanPlace('  BLUE   AREA '), 'Blue Area');
   assert.equal(cleanPlace('i-8'), 'I-8');
   assert.equal(cleanPlace('DHA Phase 2'), 'DHA Phase 2');
+  assert.equal(cleanPlace('DHA PHASE 2'), 'DHA Phase 2');
+  assert.equal(cleanPlace('gulshan-e-iqbal'), 'Gulshan-e-Iqbal');
+  assert.equal(cleanPlace('NSTP / NUST (H-12)'), 'NSTP / NUST (H-12)');
   assert.equal(cleanPlace(''), null);
 });
 

@@ -286,6 +286,20 @@ After importing, pick a city and press **Sync Now** to read its careers pages (a
 a whole-country sync takes a while, so sync one city at a time if you like). Companies whose only jobs link is LinkedIn or
 Facebook (about 600) keep that link, marked **Hires on LinkedIn**: those sites need a login and forbid scraping, so open the link yourself.
 
+### Loading the city job hunts
+
+Each city hunt produces `<City>_Matching_Jobs.json` (and a browsable `.html` with the same data): roles read from the
+companies' careers pages, job boards (Workable, Zoho Recruit, BambooHR…) and public LinkedIn listings, already matched to
+the two resumes. Put the files in `data/import/jobs/` (git-ignored) and run:
+
+```bash
+npm run jobs:import -- --dry   # preview per file
+npm run jobs:import            # import (reads data/import/jobs by default; files or folders also work)
+```
+
+Roles pass the same screen and duplicate check as a sync, so re-running adds nothing and roles you deleted or applied to
+stay out. Employers that are not in the city sheet yet (often found on LinkedIn) are added under that city.
+
 ### Adding a new country, city or area
 
 1. Get the company list as CSV or Excel with a header row. Recognised columns (any order, loose names): **Business Name** (or Company / Name), **Website**, Careers Page, Category, Address, Phone, Email, Email Check, HR Email, Website Status, Relevance, and optionally **Country**, **City**, **Area**. A Google Maps export, the Gulberg sheet and the city sheets all work as is.
@@ -322,6 +336,7 @@ Run from the repository root.
 | `npm run db:migrate` | Create/upgrade the PostgreSQL tables |
 | `npm run db:seed` | Import the HTML report and the companies sheet (idempotent) |
 | `npm run companies:import -- data/import/cities [--dry]` | Import company lists (files or a folder; `--city`, `--area`, `--country` when the file has no such columns; `--dry` to preview) |
+| `npm run jobs:import -- data/import/jobs [--dry]` | Import the per-city matching-job lists (`<City>_Matching_Jobs.json` or `.html`) |
 | `npm run db:import-sqlite` | One-time copy of the old SQLite database into PostgreSQL (`-- --replace` to empty PostgreSQL first) |
 | `npm run db:reset -- --yes` | Drop every table (then migrate + seed again) |
 | `npm run scrape` | One sync from the terminal with a live log |

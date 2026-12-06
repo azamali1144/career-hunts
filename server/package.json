@@ -15,7 +15,8 @@
     "test": "node --test",
     "jobs:recheck": "node --env-file-if-exists=../.env src/db/recheck.js",
     "db:import-sqlite": "node --env-file-if-exists=../.env src/db/import-sqlite.js",
-    "companies:import": "node --env-file-if-exists=../.env src/db/import-companies.js"
+    "companies:import": "node --env-file-if-exists=../.env src/db/import-companies.js",
+    "jobs:import": "node --env-file-if-exists=../.env src/db/import-jobs.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

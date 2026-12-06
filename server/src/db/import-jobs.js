@@ -7,6 +7,7 @@
 // import never adds a role twice, and roles you deleted or applied to are never brought back.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { db, migrate, closeDb, nowIso } from './client.js';
 import { companies } from './schema.js';
@@ -88,7 +89,7 @@ export async function importJobLists(files, { dry = false, log = console.log } =
       if (!verdict.ok) { stats.screened += 1; log(`  skip "${j.title}" at ${j.c}: ${verdict.reason}`); continue; }
       const c = await resolve(j.c, [j.careers, j.job].filter(Boolean), j);
       if (!c) { stats.inserted += 1; continue; } // dry run, unknown company
-      if (dry) { stats.existing += 1; continue; }
+      if (dry) { stats.inserted += 1; continue; } // dry run does not check which roles are already saved
       const patch = { scrapeStatus: 'active', lastScrapedAt: ts };
       if (!c.careersUrl && normalizeUrl(j.careers)) patch.careersUrl = normalizeUrl(j.careers);
       if (!c.hrEmail && j.hr) patch.hrEmail = j.hr;
@@ -118,7 +119,7 @@ export async function importJobLists(files, { dry = false, log = console.log } =
       await db.update(companies).set({ scrapeStatus: 'no_roles', statusNote: n.why || null, lastScrapedAt: ts }).where(eq(companies.id, c.id));
       total.noMatch += 1;
     }
-    log(`${path.basename(file)} (${list.city || 'no city'}): ${list.jobs.length} roles -> ${stats.inserted} new, ${stats.existing} already known, ${stats.blocked} blocked (deleted/applied), ${stats.screened} screened out; ${stats.created} new companies${dry ? ' [dry run]' : ''}`);
+    log(`${path.basename(file)} (${list.city || 'no city'}): ${list.jobs.length} roles -> ${stats.inserted} ${dry ? 'to check' : 'new'}, ${stats.existing} already known, ${stats.blocked} blocked (deleted/applied), ${stats.screened} screened out; ${stats.created} new companies${dry ? ' [dry run]' : ''}`);
     total.files += 1;
     total.jobsInserted += stats.inserted;
     total.jobsExisting += stats.existing;
@@ -129,29 +130,40 @@ export async function importJobLists(files, { dry = false, log = console.log } =
   return total;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+// fileURLToPath, not URL.pathname: on Windows the pathname is "/D:/..." and never matched argv[1],
+// so the command used to exit silently without importing anything.
+const isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
 if (isMain) {
   const args = process.argv.slice(2);
   const dry = args.includes('--dry');
   const inputs = args.filter((a) => !a.startsWith('--'));
+  // Relative paths resolve from where you ran npm (INIT_CWD), then the repository root, then server/.
   const bases = [...new Set([process.env.INIT_CWD, ROOT, process.cwd()].filter(Boolean))];
   const find = (p) => (path.isAbsolute(p) ? [p] : bases.map((b) => path.resolve(b, p))).find((x) => fs.existsSync(x));
-  const wanted = inputs.length ? inputs : [path.join(config.importDir, 'jobs')];
+  const defaultDir = path.join(config.importDir, 'jobs');
+  const wanted = inputs.length ? inputs : [defaultDir];
+  console.log(`Job lists from: ${wanted.map((p) => find(p) || p).join(', ')}${dry ? ' (dry run, nothing is saved)' : ''}`);
   const files = [];
   for (const p of wanted) {
     const f = find(p);
-    if (!f) { console.error(`Not found: ${p}`); continue; }
+    if (!f) { console.error(`Not found: ${p} (looked in ${bases.join(', ')})`); continue; }
     if (fs.statSync(f).isDirectory()) {
-      files.push(...fs.readdirSync(f).filter((x) => /_Matching_Jobs\.(json|html?)$/i.test(x)).sort().map((x) => path.join(f, x)));
+      const inDir = fs.readdirSync(f).filter((x) => /_Matching_Jobs\.(json|html?)$/i.test(x)).sort();
+      // Same city as .json and .html: read the .json only, so a list is not counted twice.
+      const keep = inDir.filter((x) => /\.json$/i.test(x) || !inDir.includes(x.replace(/\.html?$/i, '.json')));
+      if (!keep.length) console.error(`No <City>_Matching_Jobs.json or .html files in ${f}`);
+      files.push(...keep.map((x) => path.join(f, x)));
     } else files.push(f);
   }
   if (!files.length) {
+    console.error('Nothing to import.');
     console.error('Usage: npm run jobs:import -- [<City>_Matching_Jobs.json|.html|folder>...] [--dry]');
-    console.error(`With no path it reads ${path.join(config.importDir, 'jobs')}.`);
+    console.error(`With no path it reads ${defaultDir}.`);
     process.exitCode = 1;
   } else {
+    console.log(`Found ${files.length} list(s): ${files.map((f) => path.basename(f)).join(', ')}`);
     importJobLists(files, { dry })
-      .then((t) => console.log(`Done: ${JSON.stringify(t)}`))
+      .then((t) => console.log(`Done${dry ? ' (dry run)' : ''}: ${t.files} lists, ${t.jobsInserted} new roles, ${t.jobsExisting} already known, ${t.blocked} blocked, ${t.screenedOut} screened out, ${t.companiesCreated} new companies, ${t.noMatch} companies marked no roles`))
       .catch((e) => { console.error(e); process.exitCode = 1; })
       .finally(() => closeDb());
   }

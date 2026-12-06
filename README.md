@@ -272,9 +272,9 @@ Restart the server after changing `.env`.
 The five city sheets (`Islamabad_Companies_Careers.xlsx`, `Rawalpindi_…`, `Lahore_…`, `Karachi_…`, `Faisalabad_…`, about 3,650 companies) carry Country, City and Area columns, so they load in one step:
 
 ```bash
-# put the five .xlsx files in data/import/cities/ (git-ignored), then
-npm run companies:import -- data/import/cities --dry   # preview: new vs already listed, per city
-npm run companies:import -- data/import/cities         # import
+# put the five .xlsx files in data/import/cities/ (git-ignored), then from the repository root
+npm run companies:import -- --dry   # preview: new vs already listed, per city
+npm run companies:import            # import (reads data/import/cities by default)
 ```
 
 Or in the app: **Companies → Import list**, one file at a time, leaving City and Area empty. Running it again adds nothing.

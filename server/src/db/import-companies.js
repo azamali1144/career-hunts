@@ -1,4 +1,5 @@
 // Import company lists from the terminal. Give files and/or folders (every .xlsx/.csv inside is read).
+//   npm run companies:import -- [<file-or-folder>...]   (default: data/import/cities)
 //   npm run companies:import -- <file-or-folder>... [--city Islamabad] [--area "Blue Area"] [--country Pakistan] [--dry]
 // Without --city, each row's City column is used (the five Pakistan city sheets carry Country, City and Area).
 import fs from 'node:fs';
@@ -6,6 +7,7 @@ import path from 'node:path';
 import { migrate, closeDb } from './client.js';
 import { parseCompanyFile } from './importers.js';
 import { importCompanies } from '../services/companyImport.js';
+import { config, ROOT } from '../config.js';
 
 const args = process.argv.slice(2);
 const VALUED = new Set(['--city', '--area', '--country']);
@@ -14,15 +16,28 @@ const opt = (name) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const inputs = args.filter((a, i) => !a.startsWith('--') && !VALUED.has(args[i - 1]));
-const files = inputs.flatMap((p) => {
-  if (!fs.existsSync(p)) return [];
-  if (fs.statSync(p).isDirectory()) {
-    return fs.readdirSync(p).filter((f) => /\.(xlsx|csv)$/i.test(f) && !f.startsWith('~$')).sort().map((f) => path.join(p, f));
+// npm runs workspace scripts inside server/, so a relative path is tried from where you typed the
+// command (INIT_CWD), then the repository root, then server/. No path at all means data/import/cities.
+const bases = [...new Set([process.env.INIT_CWD, ROOT, process.cwd()].filter(Boolean))];
+const resolve = (p) => (path.isAbsolute(p) ? [p] : bases.map((b) => path.resolve(b, p))).find((x) => fs.existsSync(x));
+const wanted = inputs.length ? inputs : [path.join(config.importDir, 'cities')];
+const missing = [];
+const files = wanted.flatMap((p) => {
+  const found = resolve(p);
+  if (!found) { missing.push(p); return []; }
+  if (fs.statSync(found).isDirectory()) {
+    const list = fs.readdirSync(found).filter((f) => /\.(xlsx|csv)$/i.test(f) && !f.startsWith('~$')).sort().map((f) => path.join(found, f));
+    if (!list.length) missing.push(`${found} (no .xlsx or .csv files inside)`);
+    return list;
   }
-  return [p];
+  return [found];
 });
+if (missing.length) {
+  for (const m of missing) console.error(`Not found: ${m}${path.isAbsolute(m) ? '' : ` (looked in ${bases.join(', ')})`}`);
+}
 if (!files.length) {
-  console.error('Usage: npm run companies:import -- <file.xlsx|file.csv|folder>... [--city <City>] [--area <Area>] [--country Pakistan] [--dry]');
+  console.error('Usage: npm run companies:import -- [<file.xlsx|file.csv|folder>...] [--city <City>] [--area <Area>] [--country Pakistan] [--dry]');
+  console.error(`With no path it reads ${path.join(config.importDir, 'cities')}.`);
   process.exit(1);
 }
 

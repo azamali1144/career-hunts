@@ -9,7 +9,7 @@ import { Button, ErrorNote } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
 import { locParams, locLabel, groupKey } from '../lib/location.js';
 
-export function FeedView({ loc, setLoc, tree, preset, reloadKey, onApply, onOpen, bump }) {
+export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onApply, onOpen }) {
   const [filters, setFilters] = useState({});
   const [kpiFilter, setKpiFilter] = useState({ key: null, filter: {} });
   const [sort, setSort] = useState('newest');
@@ -42,31 +42,73 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, onApply, onOpen
     return () => clearTimeout(t);
   }, [load, reloadKey, filters.q]);
 
+  // Row actions update the row where it is and refresh only the stats cards. The list is
+  // re-fetched (and may re-order) only when you change a filter, the sort or the location.
+  const refreshKpis = useCallback(() => api.kpis(where).then(setKpis).catch(() => {}), [where]);
+  const update = (id, p) => setJobs((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
+
   const patch = async (job, p) => {
-    setJobs((xs) => xs.map((x) => (x.id === job.id ? { ...x, ...p, isNew: false } : x)));
-    try { await api.updateApplication(job.id, p); load(); bump?.('tracker'); } catch (e) { toast(e.message, 'error'); load(); }
+    const before = jobs.find((x) => x.id === job.id);
+    update(job.id, { ...p, isNew: false });
+    try {
+      const row = await api.updateApplication(job.id, p);
+      update(job.id, row);
+      refreshKpis();
+    } catch (e) { toast(e.message, 'error'); if (before) update(job.id, before); }
   };
+
+  const markSeen = (j) => {
+    if (!j.isNew) return;
+    update(j.id, { isNew: false });
+    api.markSeen(j.id).then(refreshKpis).catch(() => update(j.id, { isNew: true }));
+  };
+
+  // A change made in the Apply studio or the details panel: refresh that one row in place.
+  useEffect(() => {
+    if (!changed?.id) return;
+    api.job(changed.id).then((row) => {
+      const { timeline, jobDescriptionRaw, ...rest } = row;
+      update(changed.id, rest);
+      refreshKpis();
+    }).catch(() => {});
+  }, [changed]);
 
   const bulk = async (action, label) => {
     const ids = [...selected];
-    try { await api.bulk(ids, action); toast(`${label}: ${ids.length} role(s)`); setSelected(new Set()); load(); } catch (e) { toast(e.message, 'error'); }
+    try {
+      await api.bulk(ids, action);
+      toast(`${label}: ${ids.length} role(s)`);
+      setSelected(new Set());
+      setJobs((xs) => xs.map((x) => (!ids.includes(x.id) ? x : action === 'seen' ? { ...x, isNew: false } : { ...x, isNew: false, status: x.status === 'Pending' ? 'Applied' : x.status })));
+      refreshKpis();
+    } catch (e) { toast(e.message, 'error'); }
   };
 
   const remove = async (job) => {
+    const at = jobs.findIndex((x) => x.id === job.id);
     setJobs((xs) => xs.filter((x) => x.id !== job.id));
-    try { await api.deleteJob(job.id); toast(`Deleted "${job.title}"`); load(); bump?.('tracker'); } catch (e) { toast(e.message, 'error'); load(); }
+    try { await api.deleteJob(job.id); toast(`Deleted "${job.title}"`); refreshKpis(); } catch (e) {
+      toast(e.message, 'error');
+      setJobs((xs) => [...xs.slice(0, at), job, ...xs.slice(at)]);
+    }
   };
 
   const bulkDelete = async () => {
     const ids = [...selected];
-    try { const r = await api.bulk(ids, 'delete'); toast(`Deleted ${r.deleted} role(s)`); setSelected(new Set()); load(); bump?.('tracker'); } catch (e) { toast(e.message, 'error'); }
+    try {
+      const r = await api.bulk(ids, 'delete');
+      toast(`Deleted ${r.deleted} role(s)`);
+      setSelected(new Set());
+      setJobs((xs) => xs.filter((x) => !ids.includes(x.id)));
+      refreshKpis();
+    } catch (e) { toast(e.message, 'error'); }
   };
 
   const runRecheck = async (apply) => {
     setBusy('recheck');
     try {
       const r = await api.recheck(!apply);
-      if (apply) { toast(`Removed ${r.removed} role(s) that don't fit your resumes`); setRecheck(null); load(); bump?.('tracker'); }
+      if (apply) { toast(`Removed ${r.removed} role(s) that don't fit your resumes`); setRecheck(null); load(); }
       else if (!r.toRemove.length) { toast('Every role in the feed passes the check'); setRecheck(null); }
       else setRecheck(r);
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); }
@@ -75,7 +117,8 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, onApply, onOpen
   const markAllSeen = async () => {
     const { updated } = await api.markAllSeen();
     toast(`Marked ${updated} role(s) as seen`);
-    load();
+    setJobs((xs) => xs.map((x) => ({ ...x, isNew: false })));
+    refreshKpis();
   };
 
   return (
@@ -123,8 +166,8 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, onApply, onOpen
         loading={loading}
         selected={selected}
         setSelected={setSelected}
-        onApply={(j) => { onApply(j); if (j.isNew) api.markSeen(j.id).then(load); }}
-        onOpen={(j) => { onOpen(j); if (j.isNew) api.markSeen(j.id).then(load); }}
+        onApply={(j) => { onApply(j); markSeen(j); }}
+        onOpen={(j) => { onOpen(j); markSeen(j); }}
         onPatch={patch}
       />
     </div>

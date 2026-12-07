@@ -38,9 +38,12 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 **Job Feed**
 - KPI bar (Total matching roles, New today, Pending review, Applied, Emails sent, Interviews). Clicking a card filters the table.
 - Filters: resume (AI/ML, Senior SDE, Both), fit (Strong/Good/Partial), application status, email status, work mode (Islamabad on-site, Hybrid, Remote), free-text search.
-- Sorts: Newest ingested (default: `is_new DESC, ingested_at DESC, fit`), Best fit, Company A–Z, Application status.
-- Newly ingested rows get a warm tint, a 3px `#ff4f00` left border and a `NEW` pill. Opening a job, clicking Apply, changing its status or **Mark all as seen** clears the flag.
-- Inline status dropdown (Pending, Applied, Interviewing, Technical Test, Offer, Rejected, Ghosted) and a one-click **Email: Sent / Not Sent** pill that records `email_sent_at`.
+- Sorts: Newest ingested (default: `ingested_at DESC, fit`), Best match %, Best fit, Company A–Z, Application status.
+- **Match %** next to Fit (and in the Apply and details drawers, with the matched and missing skills): the share of the job's skills that the matched resume already has. Sort by *Best match %*.
+- Row colours: new rows get a warm tint, a 3px `#ff4f00` left edge and a `NEW` pill; opened rows turn plain; once the status moves past Pending the row takes that status's colour (blue Applied, amber Interviewing, violet Technical Test, green Offer, grey Rejected/Ghosted); a row waiting for delete confirmation turns light red.
+- **Rows never move** when you open a job, change its status, toggle the email pill or confirm a delete: the row is updated where it is and only the KPI cards refresh. The list re-orders only when you change a filter, the sort or the location, or reload.
+- Location column: the posting's location and work mode, plus the company's area, city and country.
+- Status menu (Pending, Applied, Interviewing, Technical Test, Offer, Rejected, Ghosted; colour dot, short hint, keyboard arrows/Enter/Esc) and a one-click **Email: Sent / Not Sent** pill that records `email_sent_at`.
 - Row checkboxes for bulk *Mark seen*, *Mark applied* and *Export CSV*.
 
 **Apply studio** (slide-over with three tabs)

@@ -1,5 +1,6 @@
 import { q, q1 } from '../db/client.js';
 import { locationConditions } from './locations.js';
+import { cachedMatch } from './match.js';
 
 /**
  * Read model for the job feed: jobs + company + application, flattened.
@@ -17,14 +18,16 @@ SELECT j.id, j.company_id AS "companyId", c.name AS company, c.careers_url AS "c
        a.ats_before AS "atsBefore", a.ats_after AS "atsAfter", a.base_resume AS "baseResume",
        EXISTS (SELECT 1 FROM documents d WHERE d.application_id = a.id AND d.kind = 'resume_pdf') AS "hasResume",
        EXISTS (SELECT 1 FROM documents d WHERE d.application_id = a.id AND d.kind = 'cover_letter_pdf') AS "hasCoverLetter",
-       a.notes AS notes, a.updated_at AS "applicationUpdatedAt"
+       a.notes AS notes, a.updated_at AS "applicationUpdatedAt",
+       c.address AS "companyAddress", j.job_description_raw AS "jobDescriptionRaw"
 FROM jobs j
 JOIN companies c ON c.id = j.company_id
 LEFT JOIN applications a ON a.job_id = j.id`;
 
 const FIT_ORDER = `CASE j.fit_score WHEN 'Strong' THEN 0 WHEN 'Good' THEN 1 ELSE 2 END`;
 const SORTS = {
-  newest: `j.is_new DESC, j.ingested_at DESC, ${FIT_ORDER}, lower(c.name)`,
+  // No is_new here: opening a job must not move it, now or after a reload.
+  newest: `j.ingested_at DESC, ${FIT_ORDER}, lower(c.name)`,
   fit: `${FIT_ORDER}, CASE j.matched_resume WHEN 'Both' THEN 0 WHEN 'AI' THEN 1 ELSE 2 END, lower(c.name)`,
   company: 'lower(c.name), lower(j.title)',
   location: `c.country NULLS LAST, c.city NULLS LAST, c.area NULLS LAST, ${FIT_ORDER}, lower(c.name)`,
@@ -65,11 +68,23 @@ export async function queryJobs(query = {}) {
     const like = p(`%${String(query.q).toLowerCase()}%`);
     where.push(`(lower(j.title) LIKE ${like} OR lower(c.name) LIKE ${like} OR lower(COALESCE(j.tech_stack,'')) LIKE ${like} OR lower(COALESCE(j.location,'')) LIKE ${like})`);
   }
-  return q(`${BASE} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${SORTS[query.sort] || SORTS.newest}`, params);
+  const rows = await q(`${BASE} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${SORTS[query.sort] || SORTS.newest}, j.id DESC`, params);
+  const out = rows.map(withMatch);
+  // Best match first; jobs without a recognisable stack last. Ties keep the SQL order.
+  if (query.sort === 'match') return out.map((r, i) => ({ r, i })).sort((a, b) => (b.r.matchPercent ?? -1) - (a.r.matchPercent ?? -1) || a.i - b.i).map((x) => x.r);
+  return out;
 }
 
-export function getJobRow(id) {
-  return q1(`${BASE} WHERE j.id = $1`, [id]);
+/** Adds the match percentage and drops the (long) description from list rows. */
+function withMatch(row) {
+  const { jobDescriptionRaw, ...rest } = row;
+  const m = cachedMatch(row);
+  return { ...rest, matchPercent: m.percent, matchResume: m.resume, matchedSkills: m.matched, missingSkills: m.missing };
+}
+
+export async function getJobRow(id) {
+  const row = await q1(`${BASE} WHERE j.id = $1`, [id]);
+  return row ? withMatch(row) : row;
 }
 
 export function kpis(query = {}) {

@@ -14,6 +14,7 @@ import { safeFilePart, titleCase, shortCompany } from './text.js';
 import { httpError } from '../routes/util.js';
 import { getProfile } from '../services/profile.js';
 import { blockAppliedJob } from '../services/cleanup.js';
+import { matchFor } from '../services/match.js';
 
 const AI_TITLE = /\b(ai|ml|machine learning|llm|genai|generative|nlp|data scien|deep learning|agentic|prompt)\b/i;
 
@@ -193,7 +194,7 @@ export async function studioState(jobId) {
   const app = await ensureApplication(jobId);
   const tailored = app.tailoredResumeJson ? JSON.parse(app.tailoredResumeJson) : null;
   return {
-    job: { ...job, company: undefined },
+    job: { ...job, company: undefined, match: matchFor(job) },
     company: job.company,
     application: { ...app, tailoredResumeJson: undefined },
     tailored,

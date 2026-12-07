@@ -41,9 +41,19 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); 
 a { text-decoration-color: var(--acc); text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 
-/* Newly ingested rows */
-tr.is-new > td { background: var(--new-tint); }
-tr.is-new > td:first-child { box-shadow: inset 3px 0 0 var(--acc); }
+/* Job rows: the background tells the row's state; rows never move when it changes.
+   new = not opened yet · seen = opened, still pending · a status tint once acted on · deleting = confirm */
+tr.job-row > td { background: var(--row-bg, var(--card)); transition: background-color 0.25s ease; }
+tr.job-row > td:first-child { box-shadow: inset 3px 0 0 var(--row-edge, transparent); }
+tr.job-row:hover > td { background: color-mix(in srgb, var(--row-bg, var(--card)) 88%, var(--ink) 4%); }
+tr.job-row[data-row='new'] { --row-bg: var(--new-tint); --row-edge: var(--acc); }
+tr.job-row[data-row='applied'] { --row-bg: light-dark(rgba(37, 99, 235, 0.06), rgba(37, 99, 235, 0.14)); --row-edge: #2563eb; }
+tr.job-row[data-row='interviewing'] { --row-bg: light-dark(rgba(245, 158, 11, 0.09), rgba(245, 158, 11, 0.14)); --row-edge: #f59e0b; }
+tr.job-row[data-row='technical-test'] { --row-bg: light-dark(rgba(124, 58, 237, 0.06), rgba(124, 58, 237, 0.15)); --row-edge: #7c3aed; }
+tr.job-row[data-row='offer'] { --row-bg: light-dark(rgba(5, 150, 105, 0.08), rgba(5, 150, 105, 0.16)); --row-edge: #059669; }
+tr.job-row[data-row='rejected'] { --row-bg: light-dark(rgba(113, 113, 122, 0.08), rgba(113, 113, 122, 0.16)); --row-edge: #a1a1aa; }
+tr.job-row[data-row='ghosted'] { --row-bg: light-dark(rgba(113, 113, 122, 0.08), rgba(113, 113, 122, 0.16)); --row-edge: #a1a1aa; }
+tr.job-row[data-row='deleting'] { --row-bg: light-dark(rgba(220, 38, 38, 0.08), rgba(220, 38, 38, 0.18)); --row-edge: #dc2626; }
 
 .md :where(h1, h2, h3) { font-weight: 600; margin: 0.6em 0 0.3em; }
 .md :where(ul) { list-style: disc; padding-left: 1.2em; }

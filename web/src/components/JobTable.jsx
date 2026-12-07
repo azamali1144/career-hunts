@@ -1,7 +1,14 @@
 import { Fragment, useMemo, useState } from 'react';
 import { ExternalLink, Wand2, AlertCircle, Trash2, MapPin } from 'lucide-react';
-import { rowPlace } from '../lib/location.js';
-import { Button, NewBadge, ResumeTag, FitTag, StatusSelect, EmailPill, Empty, cx } from './ui.jsx';
+
+
+/** Row colour: deleting (red), else a status tint once you've moved past Pending, else new (warm) or plain once opened. */
+export const rowState = (j, deleting) => {
+  if (deleting) return 'deleting';
+  if (j.status && j.status !== 'Pending') return j.status.replace(/\s+/g, '-').toLowerCase();
+  return j.isNew ? 'new' : 'seen';
+};
+import { Button, NewBadge, ResumeTag, FitTag, StatusSelect, EmailPill, Empty, MatchMeter, cx } from './ui.jsx';
 import { fmtDate, isOverdue } from '../lib/format.js';
 
 const LAST = /^(Other areas|Unknown city|No location)$/;
@@ -37,7 +44,7 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
             <th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all rows" className="size-4 accent-[#ff4f00]" /></th>
             <th className="px-3 py-2.5 font-medium">Role</th>
             <th className="px-3 py-2.5 font-medium">Resume</th>
-            <th className="px-3 py-2.5 font-medium">Fit</th>
+            <th className="px-3 py-2.5 font-medium">Fit · Match</th>
             <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Stack</th>
             <th className="hidden px-3 py-2.5 font-medium md:table-cell">Location</th>
             <th className="px-3 py-2.5 font-medium">Status</th>
@@ -57,13 +64,13 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
             </tr>
           )}
           {g.rows.map((j) => (
-            <tr key={j.id} className={cx('border-b border-line last:border-0 align-top hover:bg-sunk/60', j.isNew && 'is-new', !j.isActive && 'opacity-60')}>
+            <tr key={j.id} data-row={rowState(j, confirmId === j.id)} className={cx('job-row border-b border-line last:border-0 align-top', !j.isActive && 'opacity-60')}>
               <td className="px-3 py-3"><input type="checkbox" checked={selected.has(j.id)} onChange={() => toggle(j.id)} aria-label={`Select ${j.title}`} className="size-4 accent-[#ff4f00]" /></td>
-              <td className="max-w-[340px] px-3 py-3">
+              <td className="max-w-[340px] min-w-[230px] px-3 py-3">
                 <button onClick={() => onOpen(j)} className="text-left font-medium hover:underline">
                   {j.title}{j.isNew && <NewBadge />}
                 </button>
-                <div className="text-[13px] font-semibold">{j.company}{!groupOf && (j.area || j.city) && <span className="ml-1.5 text-[12px] font-normal text-mut"><MapPin className="mr-0.5 inline size-3 align-[-1px]" aria-hidden />{rowPlace(j)}</span>}</div>
+                <div className="text-[13px] font-semibold">{j.company}</div>
                 <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mut">
                   <span>Ingested {fmtDate(j.ingestedAt)}</span>
                   {j.followUpDate && (
@@ -75,9 +82,18 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
                 </div>
               </td>
               <td className="px-3 py-3"><ResumeTag value={j.matchedResume} /></td>
-              <td className="px-3 py-3" title={j.fitReasoning || ''}><FitTag value={j.fitScore} /></td>
-              <td className="hidden max-w-[300px] px-3 py-3 text-[13px] text-mut lg:table-cell">{j.techStack}</td>
-              <td className="hidden px-3 py-3 text-[13px] md:table-cell">{j.location}</td>
+              <td className="px-3 py-3" title={j.fitReasoning || ''}>
+                <div><FitTag value={j.fitScore} /></div>
+                <div className="mt-1"><MatchMeter percent={j.matchPercent} matched={j.matchedSkills} missing={j.missingSkills} /></div>
+              </td>
+              <td className="hidden max-w-[260px] px-3 py-3 text-[13px] text-mut lg:table-cell">{j.techStack}</td>
+              <td className="hidden max-w-[230px] px-3 py-3 text-[13px] md:table-cell">
+                {(j.location || j.workMode) && <div>{j.location}{j.workMode && !new RegExp(j.workMode, 'i').test(j.location || '') && <span className={cx(j.location && 'text-mut')}>{j.location ? ' · ' : ''}{j.workMode}</span>}</div>}
+                <div className="mt-0.5 flex items-start gap-1 text-[12px] text-mut" title={j.companyAddress || ''}>
+                  <MapPin className="mt-[3px] size-3 shrink-0" aria-hidden />
+                  <span>{[j.area, j.city, j.country].filter(Boolean).join(', ') || 'Company location unknown'}</span>
+                </div>
+              </td>
               <td className="px-3 py-3"><StatusSelect value={j.status} onChange={(v) => onPatch(j, { status: v })} /></td>
               <td className="px-3 py-3"><EmailPill sent={j.emailSent} at={j.emailSentAt} onToggle={(v) => onPatch(j, { emailSent: v })} /></td>
               <td className="px-3 py-3">
@@ -88,15 +104,15 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
                     </a>
                   )}
                   <Button size="sm" variant="solid" onClick={() => onApply(j)}><Wand2 className="size-3.5" />Apply</Button>
-                  {onDelete && (confirmId === j.id ? (
-                    <button type="button" onClick={() => { setConfirmId(null); onDelete(j); }} onBlur={() => setConfirmId(null)} autoFocus className="inline-flex h-8 items-center gap-1 rounded-md bg-red-600 px-2 text-[12.5px] font-medium text-white hover:bg-red-700" title="Remove this job and don't add it again">
+                  {onDelete && <span className="inline-flex w-[76px] justify-end">{confirmId === j.id ? (
+                    <button type="button" onClick={() => { setConfirmId(null); onDelete(j); }} onBlur={() => setConfirmId(null)} onKeyDown={(e) => { if (e.key === 'Escape') setConfirmId(null); }} ref={(el) => el?.focus({ preventScroll: true })} className="inline-flex h-8 w-[76px] items-center justify-center gap-1 rounded-md bg-red-600 text-[12.5px] font-medium text-white hover:bg-red-700" title="Remove this job and don't add it again (Esc to cancel)">
                       <Trash2 className="size-3.5" />Delete?
                     </button>
                   ) : (
                     <button type="button" onClick={() => setConfirmId(j.id)} className="inline-flex size-8 items-center justify-center rounded-md text-mut hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950" aria-label="Delete job" title="Delete job">
                       <Trash2 className="size-4" />
                     </button>
-                  ))}
+                  )}</span>}
                 </div>
               </td>
             </tr>

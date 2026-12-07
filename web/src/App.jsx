@@ -34,6 +34,8 @@ function Shell() {
   const [health, setHealth] = useState({ smtp: false });
   const [companyCount, setCompanyCount] = useState(null);
   const [feedPreset, setFeedPreset] = useState(null);
+  // A job changed in a drawer: the feed refreshes just that row, without re-ordering.
+  const [changed, setChanged] = useState(null);
   const [loc, setLoc] = useLocationSel();
   const [tree, setTree] = useState(null);
   const toast = useToast();
@@ -75,12 +77,12 @@ function Shell() {
         setLoc={setLoc}
       />
       <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6">
-        {view === 'feed' && <FeedView loc={loc} setLoc={setLoc} tree={tree} preset={feedPreset} reloadKey={reloadKey} onApply={(j) => setApplyId(j.id)} onOpen={(j) => setDetailId(j.id)} bump={bump} />}
+        {view === 'feed' && <FeedView loc={loc} setLoc={setLoc} tree={tree} preset={feedPreset} reloadKey={reloadKey} changed={changed} onApply={(j) => setApplyId(j.id)} onOpen={(j) => setDetailId(j.id)} />}
         {view === 'tracker' && <TrackerView loc={loc} reloadKey={reloadKey} onOpen={(j) => setDetailId(j.id)} />}
         {view === 'companies' && <CompaniesView loc={loc} setLoc={setLoc} tree={tree} bump={bump} reloadKey={reloadKey} syncing={Boolean(scrape?.running)} onFilterJobs={(c) => { setFeedPreset({ q: c.name, t: Date.now() }); setView('feed'); }} />}
       </main>
-      <ApplyStudio jobId={applyId} onClose={() => setApplyId(null)} onChanged={bump} smtp={health.smtp} />
-      <JobDetail jobId={detailId} onClose={() => setDetailId(null)} onApply={(j) => { setDetailId(null); setApplyId(j.id); }} onChanged={bump} />
+      <ApplyStudio jobId={applyId} onClose={() => setApplyId(null)} onChanged={() => setChanged({ id: applyId, t: Date.now() })} smtp={health.smtp} />
+      <JobDetail jobId={detailId} onClose={() => setDetailId(null)} onApply={(j) => { setDetailId(null); setApplyId(j.id); }} onChanged={() => setChanged({ id: detailId, t: Date.now() })} />
       <SyncDrawer open={syncOpen} onClose={() => setSyncOpen(false)} state={scrape} events={events} onStart={startSync} />
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>

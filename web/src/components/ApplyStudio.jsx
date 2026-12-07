@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FileText, Mail, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
-import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, Field, inputCls, textareaCls, cx } from './ui.jsx';
+import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, Field, inputCls, textareaCls, cx } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
 
 function copy(text, toast, label = 'Copied') {
@@ -203,6 +203,28 @@ function EmailTab({ jobId, state, reload, smtp }) {
   );
 }
 
+const RESUME_NAME = { AI: 'AI/ML resume', SDE: 'Senior SDE resume' };
+
+/** Match percentage with the skills behind it. */
+function MatchPanel({ match }) {
+  if (!match) return null;
+  if (match.percent == null) {
+    return <div className="border-b border-line px-5 py-2.5 text-[13px] text-mut">Match: the posting doesn't list a stack we recognise, so there's no percentage. Open the post to check.</div>;
+  }
+  return (
+    <div className="flex flex-wrap items-start gap-x-6 gap-y-2 border-b border-line px-5 py-3 text-[13px]">
+      <div className="flex items-center gap-2">
+        <MatchMeter percent={match.percent} size="lg" />
+        <span className="text-mut">match with your {RESUME_NAME[match.resume] || 'resume'} ({match.matched.length} of {match.total} skills)</span>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+        {match.matched.map((s) => <Pill key={`m-${s}`} className="border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300">{s}</Pill>)}
+        {match.missing.map((s) => <Pill key={`x-${s}`} className="border-dashed border-line text-mut" title="Not on this resume">{s}</Pill>)}
+      </div>
+    </div>
+  );
+}
+
 /** The Application Studio: tailor resume, cover letter and outreach email for one job. */
 export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
   const [tab, setTab] = useState('resume');
@@ -222,7 +244,8 @@ export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
         <span className="flex flex-wrap items-center gap-2">
           <b className="font-semibold text-ink">{state.company.name}</b>
           <ResumeTag value={job.matchedResume} /><FitTag value={job.fitScore} />
-          {job.location && <span>{job.location}</span>}
+          <MatchMeter percent={job.match?.percent} matched={job.match?.matched} missing={job.match?.missing} />
+          {(job.location || state.company.city) && <span>{[job.location, [state.company.area, state.company.city, state.company.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</span>}
           {job.jobUrl && <a href={job.jobUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Job post<ExternalLink className="size-3" /></a>}
         </span>
       )}
@@ -230,6 +253,7 @@ export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
       <ErrorNote error={error} />
       {state && (
         <>
+          <MatchPanel match={job.match} />
           {job.fitReasoning && <p className="border-b border-line bg-sunk px-5 py-2.5 text-[13px] text-mut">{job.fitReasoning}</p>}
           <Tabs value={tab} onChange={setTab} tabs={[
             { value: 'resume', label: 'ATS Resume', icon: <FileText className="size-4" /> },

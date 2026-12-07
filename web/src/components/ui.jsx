@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { X, Loader2 } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { X, Loader2, ChevronDown, Check } from 'lucide-react';
 import { STATUS_STYLE, STATUSES, STATUS_DOT } from '../lib/constants.js';
 
 export const cx = (...c) => c.filter(Boolean).join(' ');
@@ -39,20 +39,123 @@ export function FitTag({ value }) {
   return <span className={cx('text-[13px] whitespace-nowrap', value === 'Strong' && 'font-semibold text-acc', value === 'Partial' && 'text-mut')}>{value || '—'}</span>;
 }
 
+const STATUS_HINT = {
+  Pending: 'Not applied yet',
+  Applied: 'Application sent',
+  Interviewing: 'In interviews',
+  'Technical Test': 'Take-home or live test',
+  Offer: 'Offer received',
+  Rejected: 'Closed by the company',
+  Ghosted: 'No reply after follow-ups',
+};
+
+/**
+ * Status picker: a coloured pill that opens a small menu (dot, name, hint, check). The menu is
+ * positioned against the viewport so a scrolling table can't clip it. Keyboard: arrows, Enter, Esc.
+ */
 export function StatusSelect({ value, onChange, className }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(Math.max(0, STATUSES.indexOf(value)));
+  const [pos, setPos] = useState(null);
+  const btn = useRef(null);
+  const menu = useRef(null);
+  const id = useId();
+
+  const place = () => {
+    const r = btn.current?.getBoundingClientRect();
+    if (!r) return;
+    const h = STATUSES.length * 44 + 12;
+    const below = window.innerHeight - r.bottom > h + 8;
+    setPos({ left: Math.min(r.left, window.innerWidth - 240), top: below ? r.bottom + 6 : Math.max(8, r.top - h - 6) });
+  };
+  const show = () => { setActive(Math.max(0, STATUSES.indexOf(value))); place(); setOpen(true); };
+  const choose = (s) => { setOpen(false); btn.current?.focus(); if (s !== value) onChange(s); };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false); };
+    const away = () => setOpen(false);
+    document.addEventListener('mousedown', close);
+    window.addEventListener('resize', away);
+    window.addEventListener('scroll', away, true);
+    menu.current?.focus();
+    return () => { document.removeEventListener('mousedown', close); window.removeEventListener('resize', away); window.removeEventListener('scroll', away, true); };
+  }, [open]);
+
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => (i + 1) % STATUSES.length); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => (i - 1 + STATUSES.length) % STATUSES.length); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(STATUSES[active]); }
+    else if (e.key === 'Escape' || e.key === 'Tab') { setOpen(false); btn.current?.focus(); }
+  };
+
   return (
-    <label className={cx('relative inline-flex items-center', className)}>
-      <span className="sr-only">Application status</span>
-      <span className={cx('pointer-events-none absolute left-2 size-2 rounded-full', STATUS_DOT[value])} aria-hidden />
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onClick={(e) => e.stopPropagation()}
-        className={cx('h-8 cursor-pointer appearance-none rounded-full border pl-5 pr-3 text-[12.5px] font-medium', STATUS_STYLE[value])}
+    <>
+      <button
+        ref={btn}
+        type="button"
+        onClick={(e) => { e.stopPropagation(); open ? setOpen(false) : show(); }}
+        onKeyDown={(e) => { if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); show(); } }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={`Application status: ${value}`}
+        className={cx('group inline-flex h-8 min-w-[132px] items-center gap-2 rounded-full border pr-2 pl-3 text-[12.5px] font-medium whitespace-nowrap shadow-[0_1px_0_rgb(0_0_0/0.03)] transition-colors hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-acc/40 focus-visible:outline-none', STATUS_STYLE[value], className)}
       >
-        {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-      </select>
-    </label>
+        <span className={cx('size-2 shrink-0 rounded-full', STATUS_DOT[value])} aria-hidden />
+        <span className="flex-1 text-left">{value}</span>
+        <ChevronDown className={cx('size-3.5 shrink-0 opacity-60 transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && pos && (
+        <div
+          ref={menu}
+          id={id}
+          role="listbox"
+          tabIndex={-1}
+          aria-label="Application status"
+          aria-activedescendant={`${id}-${active}`}
+          onKeyDown={onKey}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-[230px] rounded-xl border border-line bg-card p-1.5 shadow-xl focus:outline-none"
+          style={{ left: pos.left, top: pos.top }}
+        >
+          {STATUSES.map((s, i) => (
+            <div
+              key={s}
+              id={`${id}-${i}`}
+              role="option"
+              aria-selected={s === value}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => choose(s)}
+              className={cx('flex h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2.5', i === active && 'bg-sunk')}
+            >
+              <span className={cx('size-2.5 shrink-0 rounded-full', STATUS_DOT[s])} aria-hidden />
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                <span className={cx('text-[13px]', s === value && 'font-semibold')}>{s}</span>
+                <span className="truncate text-[11.5px] text-mut">{STATUS_HINT[s]}</span>
+              </span>
+              {s === value && <Check className="size-4 shrink-0 text-acc" aria-hidden />}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Match percentage as a small bar: green from 70%, amber from 40%, grey below. */
+export function MatchMeter({ percent, matched = [], missing = [], size = 'sm' }) {
+  if (percent == null) return <span className="text-[12px] text-mut" title="The posting doesn't list a stack we recognise">—</span>;
+  const tone = percent >= 70 ? 'bg-emerald-600' : percent >= 40 ? 'bg-amber-500' : 'bg-zinc-400';
+  const title = [`${percent}% of the job's skills are on your resume`, matched.length ? `Have: ${matched.join(', ')}` : '', missing.length ? `Missing: ${missing.join(', ')}` : ''].filter(Boolean).join('\n');
+  return (
+    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap', size === 'lg' && 'gap-2')} title={title}>
+      <span className={cx('relative overflow-hidden rounded-full bg-line', size === 'lg' ? 'h-2 w-24' : 'h-1.5 w-12')} aria-hidden>
+        <span className={cx('absolute inset-y-0 left-0 rounded-full', tone)} style={{ width: `${Math.max(4, percent)}%` }} />
+      </span>
+      <span className={cx('font-semibold tabular-nums', size === 'lg' ? 'text-[14px]' : 'text-[12.5px]')}>{percent}%</span>
+      <span className="sr-only">match</span>
+    </span>
   );
 }
 

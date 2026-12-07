@@ -3,7 +3,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { Download, Wand2, ExternalLink, Clock, FileText, Mail, Send, Sparkles, ArrowRightLeft, CalendarClock, ScrollText } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { Drawer, Button, StatusSelect, EmailPill, ResumeTag, FitTag, Field, inputCls, textareaCls, ErrorNote, cx } from './ui.jsx';
+import { Drawer, Button, StatusSelect, EmailPill, ResumeTag, FitTag, MatchMeter, Field, inputCls, textareaCls, ErrorNote, cx } from './ui.jsx';
 import { fmtDateTime, isOverdue } from '../lib/format.js';
 import { useToast } from '../lib/useToast.jsx';
 
@@ -31,7 +31,7 @@ export function JobDetail({ jobId, onClose, onApply, onChanged }) {
       onClose={onClose}
       width="max-w-2xl"
       title={job?.title || 'Role'}
-      subtitle={job && <span className="flex flex-wrap items-center gap-2"><b className="font-semibold text-ink">{job.company}</b><ResumeTag value={job.matchedResume} /><FitTag value={job.fitScore} />{job.location}</span>}
+      subtitle={job && <span className="flex flex-wrap items-center gap-2"><b className="font-semibold text-ink">{job.company}</b><ResumeTag value={job.matchedResume} /><FitTag value={job.fitScore} /><MatchMeter percent={job.matchPercent} matched={job.matchedSkills} missing={job.missingSkills} />{[job.location, [job.area, job.city, job.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</span>}
       footer={job && (
         <div className="flex flex-wrap gap-2">
           <Button variant="solid" onClick={() => onApply(job)}><Wand2 className="size-4" />Open Apply studio</Button>

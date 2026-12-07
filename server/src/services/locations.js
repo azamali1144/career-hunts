@@ -1,3 +1,4 @@
+import { AGGREGATOR_HOSTS } from './normalize.js';
 import { q } from '../db/client.js';
 
 /** Location the bundled Gulberg import files belong to. */
@@ -100,8 +101,9 @@ export function locationConditions(query = {}, p, alias = 'c') {
   return where;
 }
 
-// Careers links on LinkedIn, Facebook or job boards (a sync can't read those). Mirrors isSocialJobsUrl.
-const SOCIAL_SQL = `(c.careers_url ~* '^https?://([a-z0-9-]+\\.)*(linkedin\\.com|facebook\\.com|fb\\.com|instagram\\.com|indeed\\.com|rozee\\.pk|glassdoor\\.com|mustakbil\\.com|google\\.com|forms\\.gle|twitter\\.com|x\\.com)(/|$)')`;
+// Careers links on LinkedIn, Facebook, job boards or aggregators (a sync can't read those). Mirrors isSocialJobsUrl.
+const AGG_SQL = AGGREGATOR_HOSTS.map((h) => h.replace(/\./g, '\\.')).join('|');
+const SOCIAL_SQL = `(c.careers_url ~* '^https?://([a-z0-9-]+\\.)*(linkedin\\.com|facebook\\.com|fb\\.com|instagram\\.com|indeed\\.com|rozee\\.pk|glassdoor\\.com|mustakbil\\.com|google\\.com|forms\\.gle|twitter\\.com|x\\.com|${AGG_SQL})(/|$)')`;
 
 /**
  * Country > city > area tree with company and role counts at every level.

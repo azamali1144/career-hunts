@@ -26,6 +26,7 @@ const qs = (params = {}) => {
 export const api = {
   jobs: (params) => request('GET', `/api/jobs${qs(params)}`),
   kpis: (params) => request('GET', `/api/jobs/kpis${qs(params)}`),
+  healthSummary: (params) => request('GET', `/api/jobs/health-summary${qs(params)}`),
   locations: () => request('GET', '/api/locations'),
   job: (id) => request('GET', `/api/jobs/${id}`),
   exportUrl: (params) => `/api/jobs/export.csv${qs(params)}`,

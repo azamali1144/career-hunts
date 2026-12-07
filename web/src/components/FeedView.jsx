@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCheck, Download, Eye, Send, Trash2, Filter } from 'lucide-react';
+import { CheckCheck, Download, Eye, Send, Trash2, Filter, Ban } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { KpiBar } from './KpiBar.jsx';
 import { PlaceStrip } from './LocationPicker.jsx';
 import { Filters } from './Filters.jsx';
 import { JobTable } from './JobTable.jsx';
-import { Button, ErrorNote } from './ui.jsx';
+import { Button, ErrorNote, cx } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
 import { locParams, locLabel, groupKey } from '../lib/location.js';
+
+const ISSUE_NAME = { aggregator: 'aggregator ads (e.g. Jobz.pk)', listing: 'search/category pages', 'site-down': 'company website down', 'no-link': 'no posting link' };
 
 export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onApply, onOpen }) {
   const [filters, setFilters] = useState({});
@@ -20,6 +22,7 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
   const [error, setError] = useState(null);
   const [recheck, setRecheck] = useState(null);
   const [busy, setBusy] = useState('');
+  const [health, setHealth] = useState(null);
   const [grouped, setGrouped] = useState(() => localStorage.getItem('ch-group') !== 'off');
   useEffect(() => { localStorage.setItem('ch-group', grouped ? 'on' : 'off'); }, [grouped]);
   const canGroup = !loc?.area;
@@ -32,8 +35,8 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
 
   const load = useCallback(async () => {
     try {
-      const [j, k] = await Promise.all([api.jobs(params), api.kpis(where)]);
-      setJobs(j); setKpis(k); setError(null);
+      const [j, k, h] = await Promise.all([api.jobs(params), api.kpis(where), api.healthSummary(where).catch(() => null)]);
+      setJobs(j); setKpis(k); setHealth(h); setError(null);
     } catch (e) { setError(e); } finally { setLoading(false); }
   }, [params]);
 
@@ -141,6 +144,14 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
             <Button size="sm" variant="ghost" onClick={markAllSeen} disabled={!kpis?.unseen}><CheckCheck className="size-4" />Mark all as seen{kpis?.unseen ? ` (${kpis.unseen})` : ''}</Button>
             <a href={api.exportUrl(params)} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium hover:bg-sunk"><Download className="size-4" />Export view</a>
             {canGroup && <label className="ml-auto flex items-center gap-2 text-[13px]"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} className="size-4 accent-[#ff4f00]" />Group by {loc?.city ? 'area' : loc?.country ? 'city' : 'location'}</label>}
+            {(health?.total > 0 || filters.health) && (
+              <Button size="sm" variant="ghost" aria-pressed={filters.health === 'issues'}
+                onClick={() => setFilters((f) => ({ ...f, health: f.health === 'issues' ? undefined : 'issues' }))}
+                className={cx(filters.health === 'issues' && 'bg-amber-500/15 text-amber-800 dark:text-amber-300')}
+                title="Jobs whose link is an aggregator ad or a search page, or whose company website is down">
+                <Ban className="size-4" />Can't apply ({health?.total ?? 0})
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => runRecheck(false)} busy={busy === 'recheck'} title="Find roles that don't match your resumes"><Filter className="size-4" />Re-check feed</Button>
           </>
         )}
@@ -158,6 +169,13 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
         </div>
       )}
       <ErrorNote error={error} />
+      {filters.health === 'issues' && health && (
+        <div className="mb-3 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-900 dark:text-amber-200">
+          <b>{health.total} job{health.total === 1 ? '' : 's'} you probably can't apply to from their link</b>
+          {Object.keys(health.byIssue).length > 0 && <>: {Object.entries(health.byIssue).map(([k, n]) => `${n} ${ISSUE_NAME[k] || k}`).join(', ')}</>}.
+          {' '}Hover a row's “Can't apply” tag for the reason. To remove them, tick the box in the table header and press Delete; deleted roles are never ingested again.
+        </div>
+      )}
       <JobTable
         sort={sort}
         setSort={setSort}

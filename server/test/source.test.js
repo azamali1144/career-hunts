@@ -11,3 +11,14 @@ test('job source comes from the posting link and how the job was added', () => {
   assert.equal(jobSource({ jobUrl: 'https://jobs.other.io/x', website: 'https://acme.com' }).label, 'other.io');
   assert.equal(jobSource({ jobUrl: null, ingestedVia: 'Ingested from manual entry' }).label, 'Added by you');
 });
+
+test('aggregator links are named and flagged; a dead site only matters without a working link', async () => {
+  const { jobHealth } = await import('../src/services/jobSource.js');
+  const heave = { jobUrl: 'https://www.jobz.pk/front-end-developer-jobs/', website: 'https://heavestack.com', careersUrl: 'https://www.jobz.pk/front-end-developer-jobs/', websiteStatus: 'Down (DNS: not found)' };
+  assert.equal(jobSource(heave).label, 'Jobz.pk');
+  assert.equal(jobSource(heave).kind, 'aggregator');
+  assert.deepEqual(jobHealth(heave).issues.map((i) => i.code), ['aggregator', 'site-down']);
+  assert.equal(jobHealth({ jobUrl: 'https://www.linkedin.com/jobs/view/42', website: 'https://dead.com', websiteStatus: 'Down (no response)' }).ok, true);
+  assert.deepEqual(jobHealth({ jobUrl: 'https://www.linkedin.com/jobs/search/?keywords=node' }).issues.map((i) => i.code), ['listing']);
+  assert.equal(jobHealth({ jobUrl: 'https://acme.com/careers/7', website: 'https://acme.com', websiteStatus: 'Verified' }).ok, true);
+});

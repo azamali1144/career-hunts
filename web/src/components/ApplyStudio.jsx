@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FileText, Mail, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
-import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, EngineNote, SourceTag, Field, inputCls, textareaCls, cx } from './ui.jsx';
+import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, EngineNote, SourceTag, HealthNote, Field, inputCls, textareaCls, cx } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
 
 function copy(text, toast, label = 'Copied') {
@@ -375,6 +375,7 @@ export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
       <ErrorNote error={error} />
       {state && (
         <>
+          {job.health && !job.health.ok && <div className="border-b border-line px-5 py-3"><HealthNote health={job.health} company={state.company.name} /></div>}
           <MatchPanel match={job.match} />
           {job.fitReasoning && <p className="border-b border-line bg-sunk px-5 py-2.5 text-[13px] text-mut">{job.fitReasoning} <EngineNote fitEngine={job.fitEngine} keywordSource={job.match?.keywordSource} /></p>}
           <Tabs value={tab} onChange={setTab} tabs={[

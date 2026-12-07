@@ -8,7 +8,7 @@ export const rowState = (j, deleting) => {
   if (j.status && j.status !== 'Pending') return j.status.replace(/\s+/g, '-').toLowerCase();
   return j.isNew ? 'new' : 'seen';
 };
-import { Button, NewBadge, ResumeTag, FitTag, StatusSelect, EmailPill, Empty, MatchMeter, SourceTag, cx } from './ui.jsx';
+import { Button, NewBadge, ResumeTag, FitTag, StatusSelect, EmailPill, Empty, MatchMeter, SourceTag, HealthTag, cx } from './ui.jsx';
 import { fmtDate, isOverdue } from '../lib/format.js';
 
 const LAST = /^(Other areas|Unknown city|No location)$/;
@@ -86,6 +86,7 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
                 <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mut">
                   <span>Ingested {fmtDate(j.ingestedAt)}</span>
                   <SourceTag source={j.source} className="max-w-[180px]" />
+                  <HealthTag health={j.health} />
                   {j.followUpDate && (
                     <span className={cx(isOverdue(j.followUpDate, j.status) && 'font-medium text-orange-600')}>
                       {isOverdue(j.followUpDate, j.status) && <AlertCircle className="mr-0.5 inline size-3 align-[-1px]" />}Follow up {fmtDate(j.followUpDate)}

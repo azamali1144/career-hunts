@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { X, Loader2, ChevronDown, Check, Globe } from 'lucide-react';
+import { X, Loader2, ChevronDown, Check, Globe, Ban } from 'lucide-react';
 import { STATUS_STYLE, STATUSES, STATUS_DOT } from '../lib/constants.js';
 
 export const cx = (...c) => c.filter(Boolean).join(' ');
@@ -271,4 +271,26 @@ export function SourceTag({ source, url, className, long = false }) {
   return url && long
     ? <a href={url} target="_blank" rel="noreferrer" title={title} className={cx(cls, 'hover:underline')}>{body}</a>
     : <span title={title} className={cls}>{body}</span>;
+}
+
+/** Amber "Can't apply" marker for jobs whose link or company site has a problem (reasons on hover). */
+export function HealthTag({ health, className }) {
+  if (!health || health.ok) return null;
+  return (
+    <span title={health.issues.map((i) => i.label).join('\n')} className={cx('inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/10 px-1.5 text-[11.5px] font-medium text-amber-800 dark:text-amber-300', className)}>
+      <Ban className="size-3" />Can't apply
+    </span>
+  );
+}
+
+/** The same, spelled out, for the drawers. */
+export function HealthNote({ health, company }) {
+  if (!health || health.ok) return null;
+  return (
+    <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-[13px] text-amber-900 dark:text-amber-200">
+      <div className="mb-1 flex items-center gap-1.5 font-medium"><Ban className="size-4" />You probably can't apply from this link</div>
+      <ul className="list-disc space-y-0.5 pl-5">{health.issues.map((i) => <li key={i.code}>{i.label}</li>)}</ul>
+      <p className="mt-1.5 text-[12.5px]">Check {company ? `${company}'s` : "the company's"} LinkedIn page or search the role name before spending time on it, or delete it. Nothing is deleted automatically.</p>
+    </div>
+  );
 }

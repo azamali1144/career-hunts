@@ -1,7 +1,7 @@
 import { q, q1 } from '../db/client.js';
 import { locationConditions } from './locations.js';
 import { cachedMatch } from './match.js';
-import { jobSource } from './jobSource.js';
+import { jobSource, jobHealth } from './jobSource.js';
 
 /**
  * Read model for the job feed: jobs + company + application, flattened.
@@ -22,6 +22,7 @@ SELECT j.id, j.company_id AS "companyId", c.name AS company, c.careers_url AS "c
        a.notes AS notes, a.updated_at AS "applicationUpdatedAt",
        c.address AS "companyAddress", j.job_description_raw AS "jobDescriptionRaw",
        j.ai_keywords AS "aiKeywords", j.ai_keywords_hash AS "aiKeywordsHash", j.fit_engine AS "fitEngine",
+       c.website_status AS "websiteStatus", c.scrape_status AS "companyScrapeStatus", c.status_note AS "companyNote",
        (SELECT ac.message FROM activity ac WHERE ac.job_id = j.id AND ac.type = 'ingested' ORDER BY ac.id LIMIT 1) AS "ingestedVia"
 FROM jobs j
 JOIN companies c ON c.id = j.company_id
@@ -72,7 +73,10 @@ export async function queryJobs(query = {}) {
     where.push(`(lower(j.title) LIKE ${like} OR lower(c.name) LIKE ${like} OR lower(COALESCE(j.tech_stack,'')) LIKE ${like} OR lower(COALESCE(j.location,'')) LIKE ${like})`);
   }
   const rows = await q(`${BASE} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${SORTS[query.sort] || SORTS.newest}, j.id DESC`, params);
-  const out = rows.map(withMatch);
+  let out = rows.map(withMatch);
+  // health=issues: only jobs you probably can't apply to from their link (see jobHealth).
+  if (query.health === 'issues') out = out.filter((r) => !r.health.ok);
+  if (query.health === 'ok') out = out.filter((r) => r.health.ok);
   // match: best first; match_asc: lowest first. Jobs without a recognisable stack go last either way.
   // Ties keep the SQL order (newest first).
   if (query.sort === 'match' || query.sort === 'match_asc') {
@@ -89,9 +93,9 @@ export async function queryJobs(query = {}) {
 
 /** Adds the match percentage and drops the (long) description from list rows. */
 function withMatch(row) {
-  const { jobDescriptionRaw, aiKeywords, aiKeywordsHash, ingestedVia, ...rest } = row;
+  const { jobDescriptionRaw, aiKeywords, aiKeywordsHash, ingestedVia, companyScrapeStatus, ...rest } = row;
   const m = cachedMatch(row);
-  return { ...rest, source: jobSource(row), matchPercent: m.percent, matchResume: m.resume, matchedSkills: m.matched, missingSkills: m.missing, keywordSource: m.keywordSource, matchBasis: m.basis };
+  return { ...rest, source: jobSource(row), health: jobHealth({ ...row, scrapeStatus: companyScrapeStatus }), matchPercent: m.percent, matchResume: m.resume, matchedSkills: m.matched, missingSkills: m.missing, keywordSource: m.keywordSource, matchBasis: m.basis };
 }
 
 export async function getJobRow(id) {
@@ -143,4 +147,12 @@ export async function queryCompanies(query = {}) {
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     GROUP BY c.id
     ORDER BY ${query.sort === 'location' ? 'c.country NULLS LAST, c.city NULLS LAST, c.area NULLS LAST, ' : ''}CASE c.scrape_status WHEN 'active' THEN 0 WHEN 'error' THEN 1 WHEN 'no_roles' THEN 2 ELSE 3 END, lower(c.name)`, params);
+}
+
+/** How many active jobs (in the current location) have each kind of link/site problem. */
+export async function healthSummary(query = {}) {
+  const rows = await queryJobs({ ...query, health: 'issues', sort: 'newest' });
+  const byIssue = {};
+  for (const r of rows) for (const i of r.health.issues) byIssue[i.code] = (byIssue[i.code] || 0) + 1;
+  return { total: rows.length, byIssue };
 }

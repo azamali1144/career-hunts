@@ -46,10 +46,19 @@ export function hostOf(url) {
   }
 }
 
-/** Careers links that point at LinkedIn, Facebook, job boards or forms: a sync can't read roles from them. */
+/**
+ * Newspaper-ad and job-aggregator sites: they re-post other people's ads on listing pages and
+ * usually have no way to apply. A careers link here is never a company's own careers page.
+ */
+export const AGGREGATOR_HOSTS = ['jobz.pk', 'paperpk.com', 'pakistanjobsbank.com', 'jobsalert.pk', 'careerokay.com', 'bayrozgar.com', 'jobustad.com', 'jooble.org', 'pakpositions.com', 'jobs.com.pk', 'jang.com.pk', 'express.pk', 'dawn.com', 'pkjobs.pk', 'jobspk.xyz', 'nawaiwaqt.com.pk'];
+const AGGREGATOR_RE = new RegExp(`(^|\\.)(${AGGREGATOR_HOSTS.map((h) => h.replace(/\./g, '\\.')).join('|')})$`, 'i');
+export const isAggregatorHost = (host) => Boolean(host && AGGREGATOR_RE.test(host));
+export const isAggregatorUrl = (url) => isAggregatorHost(hostOf(url));
+
+/** Careers links that point at LinkedIn, Facebook, job boards, aggregators or forms: a sync can't read roles from them. */
 export function isSocialJobsUrl(url) {
   const h = hostOf(url);
-  return Boolean(h && /(^|\.)(linkedin\.com|facebook\.com|fb\.com|instagram\.com|indeed\.com|rozee\.pk|glassdoor\.com|mustakbil\.com|google\.com|forms\.gle|twitter\.com|x\.com)$/i.test(h));
+  return Boolean(h && (/(^|\.)(linkedin\.com|facebook\.com|fb\.com|instagram\.com|indeed\.com|rozee\.pk|glassdoor\.com|mustakbil\.com|google\.com|forms\.gle|twitter\.com|x\.com)$/i.test(h) || isAggregatorHost(h)));
 }
 
 export function detectWorkMode(location = '') {

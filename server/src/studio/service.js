@@ -15,7 +15,7 @@ import { httpError } from '../routes/util.js';
 import { getProfile } from '../services/profile.js';
 import { blockAppliedJob } from '../services/cleanup.js';
 import { matchFor } from '../services/match.js';
-import { jobSource } from '../services/jobSource.js';
+import { jobSource, jobHealth } from '../services/jobSource.js';
 import { ensureKeywords, keywordsHash } from '../services/jdKeywords.js';
 import { aiEnabled, modelFor, MODEL_LABEL } from '../services/ai.js';
 
@@ -265,6 +265,7 @@ export async function studioState(jobId) {
         careersUrl: job.company.careersUrl,
         ingestedVia: (await q1(`SELECT message FROM activity WHERE job_id = $1 AND type = 'ingested' ORDER BY id LIMIT 1`, [job.id]))?.message,
       }),
+      health: jobHealth({ ...job, websiteStatus: job.company.websiteStatus, scrapeStatus: job.company.scrapeStatus, companyNote: job.company.statusNote }),
     },
     company: job.company,
     application: { ...app, tailoredResumeJson: undefined },

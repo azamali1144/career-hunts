@@ -30,7 +30,8 @@
     "jobs:import": "npm run jobs:import --workspace server --",
     "jobs:enrich": "npm run jobs:enrich --workspace server --",
     "jobs:rematch": "npm run jobs:rematch --workspace server --",
-    "jobs:rescore": "npm run jobs:rescore --workspace server --"
+    "jobs:rescore": "npm run jobs:rescore --workspace server --",
+    "jobs:check-links": "npm run jobs:check-links --workspace server --"
   },
   "devDependencies": {
     "concurrently": "^9.2.5"

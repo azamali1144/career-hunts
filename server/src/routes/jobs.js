@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { eq, inArray, desc } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
 import { jobs, activity, companies, APP_STATUSES } from '../db/schema.js';
-import { queryJobs, getJobRow, kpis } from '../services/queries.js';
+import { queryJobs, getJobRow, kpis, healthSummary } from '../services/queries.js';
 import { updateApplication } from '../services/applications.js';
 import { toInt, httpError } from './util.js';
 import { deleteJob, deleteJobs, recheckJobs } from '../services/cleanup.js';
@@ -11,6 +11,7 @@ export const jobsRouter = Router();
 
 jobsRouter.get('/', async (req, res) => res.json(await queryJobs(req.query)));
 jobsRouter.get('/kpis', async (req, res) => res.json(await kpis(req.query)));
+jobsRouter.get('/health-summary', async (req, res) => res.json(await healthSummary(req.query)));
 
 const CSV_COLS = ['company', 'title', 'matchedResume', 'fitScore', 'status', 'emailSent', 'emailSentAt', 'appliedAt', 'followUpDate', 'location', 'workMode', 'techStack', 'jobUrl', 'careersUrl', 'hrEmail', 'primaryEmail', 'fitReasoning', 'ingestedAt'];
 const csvCell = (v) => {

@@ -45,16 +45,16 @@ export async function httpFetch(url, { method = 'GET', body, headers = {}, timeo
 let browserPromise = null;
 
 /** Render a JS-heavy page with headless Chromium (optional Playwright dependency). */
-export async function renderWithBrowser(url) {
-  if (!config.scrape.headless) return null;
+export async function renderWithBrowser(url, { force = false } = {}) {
+  if (!config.scrape.headless && !force) return null;
   let playwright;
   try {
     playwright = await import('playwright');
   } catch {
-    console.warn('[scraper] SCRAPE_HEADLESS=true but playwright is not installed (npm i playwright && npx playwright install chromium).');
+    if (!force) console.warn('[scraper] SCRAPE_HEADLESS=true but playwright is not installed (npm i playwright && npx playwright install chromium).');
     return null;
   }
-  browserPromise ||= playwright.chromium.launch({ headless: true });
+  browserPromise ||= playwright.chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
   const browser = await browserPromise;
   const page = await browser.newPage({ userAgent: UA });
   try {

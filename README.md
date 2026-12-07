@@ -303,6 +303,27 @@ npm run jobs:import            # import (reads data/import/jobs by default; file
 Roles pass the same screen and duplicate check as a sync, so re-running adds nothing and roles you deleted or applied to
 stay out. Employers that are not in the city sheet yet (often found on LinkedIn) are added under that city.
 
+### Filling in job descriptions
+
+Imported roles often arrive with only a title. `npm run jobs:enrich` opens each job's posting URL and saves the full
+text in `job_description_raw` (so match % and tailoring use the real requirements). It runs 8 workers at once, at most
+two requests at a time per website, and reads LinkedIn through its public guest job page with pauses and back-off on
+rate limits. Workday, Workable, Lever and Greenhouse are read from their JSON APIs, other careers pages from JSON-LD or
+the section under the job's title (a page that lists several roles is never saved whole). A bot check (Indeed,
+Cloudflare) is never bypassed: those jobs are listed in `data/enrich-report.json` and skipped.
+
+```bash
+npm run jobs:enrich -- --dry               # fetch and report, save nothing
+npm run jobs:enrich                        # fill every empty description
+npm run jobs:enrich -- --rescore           # also re-judge resume and fit from the full text (nothing is removed)
+npm run jobs:enrich -- --source linkedin   # one source: linkedin, indeed, workday, workable, lever, greenhouse, site
+npm run jobs:enrich -- --ids 247,251       # only these jobs; --all re-reads jobs that already have text
+npm run jobs:enrich -- --from texts.json   # save descriptions collected elsewhere: [{ "id" or "url", "text" }]
+```
+
+Careers pages built entirely in JavaScript need Playwright's Chromium (`npx playwright install chromium`); without it
+those few jobs are reported as not found.
+
 ### Adding a new country, city or area
 
 1. Get the company list as CSV or Excel with a header row. Recognised columns (any order, loose names): **Business Name** (or Company / Name), **Website**, Careers Page, Category, Address, Phone, Email, Email Check, HR Email, Website Status, Relevance, and optionally **Country**, **City**, **Area**. A Google Maps export, the Gulberg sheet and the city sheets all work as is.
@@ -344,6 +365,7 @@ Run from the repository root.
 | `npm run db:reset -- --yes` | Drop every table (then migrate + seed again) |
 | `npm run scrape` | One sync from the terminal with a live log |
 | `npm run scrape -- 27 84` | Sync only company ids 27 and 84 |
+| `npm run jobs:enrich [-- --rescore]` | Fill empty job descriptions from each posting URL |
 | `npm run jobs:recheck` | Remove roles that don't fit your resumes (`-- --dry` to only list them) |
 | `npm test` | Server unit tests (`node --test`); set `TEST_DATABASE_URL` to an empty test database to also run the PostgreSQL tests |
 | `npm run db:generate --workspace server` | Generate a new migration after editing `schema.js` |

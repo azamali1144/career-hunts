@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  pgTable, integer, text, boolean, date, index, uniqueIndex, customType,
+  pgTable, integer, text, boolean, date, index, uniqueIndex, customType, jsonb,
 } from 'drizzle-orm/pg-core';
 
 const bytea = customType({ dataType: () => 'bytea' });
@@ -98,7 +98,12 @@ export const applications = pgTable('applications', {
   tailoredResumeJson: text('tailored_resume_json'),
   atsBefore: integer('ats_before'),
   atsAfter: integer('ats_after'),
+  /** Missing ATS keywords you accepted (added to the tailored resume) or rejected (kept out). */
+  atsAccepted: jsonb('ats_accepted').$type().notNull().default([]),
+  atsRejected: jsonb('ats_rejected').$type().notNull().default([]),
   coverLetterText: text('cover_letter_text'),
+  /** Accepted keywords the current cover letter was written with (to flag a stale letter). */
+  coverLetterKeywords: jsonb('cover_letter_keywords').$type(),
   emailSubject: text('email_subject'),
   emailBody: text('email_body'),
   appliedAt: ts('applied_at'),
@@ -121,6 +126,27 @@ export const documents = pgTable('documents', {
   data: bytea('data').notNull(),
   createdAt: created('created_at'),
 }, (t) => [uniqueIndex('documents_app_kind_uq').on(t.applicationId, t.kind)]);
+
+/**
+ * One row per resume tailoring: which JD keywords already matched, which were re-spelled,
+ * added (accepted by you) or rejected, what is still missing, and the ATS score before and after.
+ */
+export const tailoringRuns = pgTable('tailoring_runs', {
+  id: id(),
+  applicationId: integer('application_id').notNull().references(() => applications.id, { onDelete: 'cascade' }),
+  jobId: integer('job_id').notNull().references(() => jobs.id, { onDelete: 'cascade' }),
+  baseResume: text('base_resume', { enum: ['AI', 'SDE'] }).notNull(),
+  engine: text('engine').notNull(),
+  scoreBefore: integer('score_before').notNull(),
+  scoreAfter: integer('score_after').notNull(),
+  totalKeywords: integer('total_keywords').notNull(),
+  matched: jsonb('matched').$type().notNull().default([]),
+  reworded: jsonb('reworded').$type().notNull().default([]),
+  added: jsonb('added').$type().notNull().default([]),
+  rejected: jsonb('rejected').$type().notNull().default([]),
+  missing: jsonb('missing').$type().notNull().default([]),
+  createdAt: created('created_at'),
+}, (t) => [index('tailoring_runs_app_idx').on(t.applicationId)]);
 
 export const activity = pgTable('activity', {
   id: id(),

@@ -47,7 +47,7 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 - Row checkboxes for bulk *Mark seen*, *Mark applied* and *Export CSV*.
 
 **Apply studio** (slide-over with three tabs)
-1. **ATS Resume**: keeps the look of the base resume it came from (the sans-serif AI/ML layout with bold keywords, or the serif Senior SDE layout with navy small caps, shaded section bars and page headers; fonts, colours and bold phrases are read from the base PDF). It pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you edit the summary, and downloads it as `Resume.pdf` / `Resume.docx` (stored in the database with the application).
+1. **ATS Resume**: keeps the look of the base resume it came from (the sans-serif AI/ML layout with bold keywords, or the serif Senior SDE layout with navy small caps, shaded section bars and page headers; fonts, colours and bold phrases are read from the base PDF). It pre-selects the AI/ML or Senior SDE base resume from the match (toggle for "Both"), tailors it, shows the ATS keyword score before → after with matched, re-worded and missing keywords, lets you **add (✓) or reject (✗) each missing keyword** (the *Apply keywords* button shows the score you'll reach, *Add all undecided* takes it to 100%), keeps a tailoring history, lets you edit the summary, and downloads it as `Resume.pdf` / `Resume.docx` (stored in the database with the application).
 2. **Cover Letter**: a formal one-page letter with a centered name, address and phone/email header, a blue block with your name, current position and current company, an opening, a paragraph on your current role and matching experience, three real achievements from the resume as bullets, a closing and sign-off. No date. Set your address, current position and current company (as `Company, City`) in Settings → Cover letter details (or `APPLICANT_ADDRESS` / `APPLICANT_POSITION` / `APPLICANT_COMPANY` in `.env`); they stay in your local database. Editable inline (lines starting with `•` become bullets), PDF download as `Cover letter.pdf`, copy text.
 3. **Outreach Email**: recipient from the company's HR email (preferred) or primary email, with an *Unverified* badge when the address was not seen on the company's site. Plain-English body under 110 words in 3 short paragraphs, with a live word count and banned-word check (no "delve", "thrilled", "leverage", ...). Copy, open in your mail app (`mailto:`), or send through SMTP with both PDFs attached.
 
@@ -73,7 +73,10 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 "Key skills for this role" line built from skills the resume already lists, and writes the job's spelling of a skill
 only when the resume has the same skill under a different spelling (for example `NodeJS` vs `Node.js`). Bullet
 wording is never changed. When Claude is enabled its output is checked, and any summary that names a skill not on
-the resume is rejected.
+the resume is rejected. The one exception is a missing JD keyword that **you** accept in the Apply drawer: you are
+saying you have that skill, so it goes on the "Key skills for this role" line (and may be named in the summary and
+the cover letter), but it is never attached to an employer, project or number. Rejected keywords stay off.
+Accept only skills you really have.
 
 ---
 
@@ -103,7 +106,8 @@ the resume is rejected.
 |---|---|
 | `companies` | name, `country`, `city`, `area`, website, `careers_url`, `careers_checked_at`, `primary_email`, `email_verified`, `hr_email`, `last_scraped_at`, `scrape_status` (`active`/`no_roles`/`error`), `status_note`, HTTP/SSL health, ATS type |
 | `jobs` | `company_id`, `title`, `title_key` + `canonical_url` (duplicate keys, unique per company), `tech_stack`, `matched_resume`, `fit_score`, `fit_reasoning`, `location`, `work_mode`, `job_url`, `job_description_raw`, `is_new`, `is_active`, `ingested_at`, `updated_at` |
-| `applications` | `job_id`, `status`, `email_sent`, `email_sent_at`, `recipient_email`, `email_subject`, `email_body`, `applied_at`, `follow_up_date`, `notes`, ATS scores |
+| `applications` | `job_id`, `status`, `email_sent`, `email_sent_at`, `recipient_email`, `email_subject`, `email_body`, `applied_at`, `follow_up_date`, `notes`, ATS scores, `ats_accepted` / `ats_rejected` (your keyword decisions), `cover_letter_keywords` |
+| `tailoring_runs` | One row per tailoring: `base_resume`, `engine`, `score_before`, `score_after`, `total_keywords`, and the keyword lists `matched`, `reworded`, `added`, `rejected`, `missing` |
 | `documents` | generated files per application (`resume_pdf`, `resume_docx`, `cover_letter_pdf`) stored as `bytea` |
 | `job_blocklist` | roles you deleted or applied to; a sync never ingests these again |
 | `scrape_logs` | `run_at`, `companies_checked`, `new_jobs_found`, `errors_count`, `summary_json` |
@@ -265,7 +269,7 @@ Restart the server after changing `.env`.
 
 1. **Sync Now** (top right) or wait for the 12-hour run. New roles land at the top of the feed with the NEW marker.
 2. Skim the **New today** KPI, open a role to read why it matched, then **Apply**.
-3. In the Apply studio: *Tailor resume* → check the ATS score and missing keywords → download the PDF. Generate the cover letter, edit if needed, download. Write the email, check the word count, then send (SMTP) or open your mail app and attach the two PDFs.
+3. In the Apply studio: *Tailor resume* → check the ATS score → add or reject each missing keyword → *Apply keywords* → download the PDF. Generate the cover letter (it names the keywords you added; a yellow note asks you to regenerate if they changed later), edit if needed, download. Write the email, check the word count, then send (SMTP) or open your mail app and attach the two PDFs.
 4. Mark the email as sent; the status moves to **Applied**. Set a follow-up date.
 5. Track progress in **Application Tracker**: drag cards to *Interviewing*, *Technical Test*, *Offer*… and keep interview notes in markdown.
 6. Fix a broken careers link or add a new company in **Companies**, then sync that company only.
@@ -482,7 +486,7 @@ All endpoints are under `/api` and return JSON.
 | `POST /jobs/bulk` | `{ ids, action: "seen"\|"applied"\|"status", status? }` |
 | `PATCH /jobs/:id/application` | `{ status?, emailSent?, notes?, followUpDate?, recipientEmail? }` |
 | `GET /studio/:jobId` | Apply studio state |
-| `POST /studio/:jobId/resume` | Tailor `{ kind?: "AI"\|"SDE", summary?, headline? }` → ATS scores + files |
+| `POST /studio/:jobId/resume` | Tailor `{ kind?: "AI"\|"SDE", summary?, headline?, accepted?: string[], rejected?: string[] }` → ATS scores, keyword buckets, history + files. Without `accepted`/`rejected` the saved decisions are reused |
 | `POST /studio/:jobId/cover-letter` · `PUT` `{ text }` | Generate / save cover letter |
 | `POST /studio/:jobId/email` · `PUT` `{ subject, body, recipientEmail }` | Generate / save email |
 | `POST /studio/:jobId/email/send` | Send via SMTP with attachments |

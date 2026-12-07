@@ -132,7 +132,7 @@ const compiled = SKILLS.map((s) => ({
     // Short all-caps aliases (ML, JS, TS, Go) must match case-sensitively to avoid "go to", "ts" noise.
     'i',
   ),
-  strict: s.aliases.filter((a) => /^[A-Z]{2,3}$|^Go$|^Node$|^Nest$|^Express$|^Spark$|^Lambda$|^Vue$|^Mongo$|^REST$|^HTML$|^CSS$|^Oracle$|^Java$/.test(a)),
+  strict: s.aliases.filter((a) => /^[A-Z]{2,3}$|^Go$|^Node$|^Nest$|^Express$|^Spark$|^Lambda$|^Vue$|^Mongo$|^REST$|^HTML$|^CSS$|^LESS$|^SASS$|^Oracle$|^Java$/.test(a)),
 }));
 
 /** Return canonical skills found in text, e.g. ['Node.js', 'AWS']. */

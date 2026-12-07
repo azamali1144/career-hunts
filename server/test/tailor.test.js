@@ -34,3 +34,33 @@ test('summary leads with the target role and only resume skills', () => {
   const { resume } = tailorLocal(base, job);
   assert.match(resume.sections[0].paragraphs[0], /^Targeting the Senior Backend Engineer role at Initech, with hands-on experience in NodeJS and AWS\. Engineer with 8\+ years/);
 });
+
+test('accepted keywords go on the key skills line and lift the score; rejected ones stay out', async () => {
+  const { tailorResume } = await import('../src/studio/tailor.js');
+  const jobK = { ...job, techStack: 'NodeJS, AWS, Kubernetes, Terraform' };
+  const r = await tailorResume(base, jobK, { accepted: ['kubernetes', 'Docker'], rejected: ['Terraform', 'Kubernetes'] });
+  const text = resumeToText(r.resume);
+  assert.ok(text.includes('Kubernetes'));
+  assert.ok(!text.includes('Terraform'));
+  assert.deepEqual(r.ats.keywords.added, ['Kubernetes']);
+  assert.deepEqual(r.ats.keywords.rejected, ['Terraform']);
+  assert.deepEqual(r.ats.keywords.missing, []);
+  assert.ok(r.ats.after.score > r.ats.before.score);
+  const bullets = r.resume.sections.find((s) => s.type === 'experience').entries[0].blocks[0].items;
+  assert.ok(bullets.every((b) => !b.includes('Kubernetes')), 'experience bullets are never changed');
+  const all = await tailorResume(base, jobK, { accepted: ['Kubernetes', 'Terraform'] });
+  assert.equal(all.ats.after.score, 100);
+});
+
+test('cleanDecisions keeps only missing JD keywords, in the JD spelling', async () => {
+  const { cleanDecisions } = await import('../src/studio/tailor.js');
+  const before = { missing: ['Kubernetes', 'Terraform'] };
+  assert.deepEqual(cleanDecisions(before, { accepted: ['KUBERNETES', 'React'], rejected: ['kubernetes', 'terraform'] }), { accepted: ['Kubernetes'], rejected: ['Terraform'] });
+});
+
+test('the local cover letter names accepted keywords', async () => {
+  const { coverLetterLocal } = await import('../src/studio/coverLetter.js');
+  const { text } = coverLetterLocal(base, { ...job, companyName: 'Initech' }, 'Jane Doe', {}, ['Kubernetes']);
+  assert.match(text, /I also work with Kubernetes, which this role calls for\./);
+  assert.doesNotMatch(coverLetterLocal(base, job, 'Jane Doe', {}).text, /Kubernetes/);
+});

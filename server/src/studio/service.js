@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, desc } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
-import { applications, companies, jobs, documents } from '../db/schema.js';
+import { applications, companies, jobs, documents, tailoringRuns } from '../db/schema.js';
 import { config } from '../config.js';
 import { getResume } from '../services/resumes.js';
 import { logActivity } from '../services/activity.js';
@@ -64,12 +64,26 @@ async function loadBase(kind) {
 const applicantName = (base) => config.applicant.name || titleCase(base.name);
 const lastName = (name) => safeFilePart(name.trim().split(/\s+/).pop());
 
-export async function tailorForJob(jobId, { kind, summary, headline } = {}) {
+/** Tailoring history for one application, newest first. */
+export function tailoringHistory(applicationId) {
+  return db.select().from(tailoringRuns).where(eq(tailoringRuns.applicationId, applicationId)).orderBy(desc(tailoringRuns.id)).limit(20);
+}
+
+/**
+ * Tailor the resume. `accepted` / `rejected` (missing JD keywords) replace the saved decisions
+ * when given; otherwise the saved ones are reused. Every run is recorded in tailoring_runs.
+ */
+export async function tailorForJob(jobId, { kind, summary, headline, accepted, rejected } = {}) {
   const job = await getJob(jobId);
   const app = await ensureApplication(jobId);
   const useKind = kind || app.baseResume || defaultResumeKind(job);
   const { base } = await loadBase(useKind);
-  const result = await tailorResume(base, job);
+  const decisions = {
+    accepted: Array.isArray(accepted) ? accepted.map(String) : app.atsAccepted || [],
+    rejected: Array.isArray(rejected) ? rejected.map(String) : app.atsRejected || [],
+  };
+  const result = await tailorResume(base, job, decisions);
+  const kw = result.ats.keywords;
   const resume = result.resume;
   if (summary) {
     const sec = resume.sections.find((s) => s.type === 'paragraph');
@@ -86,9 +100,31 @@ export async function tailorForJob(jobId, { kind, summary, headline } = {}) {
     tailoredResumeJson: JSON.stringify({ resume, ats: result.ats, engine: result.engine, notes: result.notes }),
     atsBefore: result.ats.before.score,
     atsAfter: result.ats.after.score,
+    atsAccepted: kw.added,
+    atsRejected: kw.rejected,
   });
-  await logActivity({ jobId, applicationId: app.id, type: 'resume_tailored', message: `Tailored ${useKind} resume (ATS ${result.ats.before.score}% → ${result.ats.after.score}%)`, meta: { engine: result.engine } });
-  return { application: updated, resume, ats: result.ats, engine: result.engine, notes: result.notes || [], engineError: result.engineError };
+  await db.insert(tailoringRuns).values({
+    applicationId: app.id,
+    jobId,
+    baseResume: useKind,
+    engine: result.engine || 'local',
+    scoreBefore: result.ats.before.score,
+    scoreAfter: result.ats.after.score,
+    totalKeywords: result.ats.before.total,
+    matched: kw.matched,
+    reworded: kw.reworded,
+    added: kw.added,
+    rejected: kw.rejected,
+    missing: kw.missing,
+  });
+  const extra = [kw.added.length && `+${kw.added.length} added`, kw.rejected.length && `${kw.rejected.length} rejected`].filter(Boolean).join(', ');
+  await logActivity({ jobId, applicationId: app.id, type: 'resume_tailored', message: `Tailored ${useKind} resume (ATS ${result.ats.before.score}% → ${result.ats.after.score}%${extra ? `; ${extra}` : ''})`, meta: { engine: result.engine, added: kw.added, rejected: kw.rejected } });
+  return {
+    application: { ...updated, tailoredResumeJson: undefined },
+    resume, ats: result.ats, engine: result.engine, notes: result.notes || [], engineError: result.engineError,
+    history: await tailoringHistory(app.id),
+    coverLetterStale: coverLetterStale(updated),
+  };
 }
 
 export async function coverLetterForJob(jobId, { kind } = {}) {
@@ -96,20 +132,26 @@ export async function coverLetterForJob(jobId, { kind } = {}) {
   const app = await ensureApplication(jobId);
   const useKind = kind || app.baseResume || defaultResumeKind(job);
   const { base } = await loadBase(useKind);
-  const res = await generateCoverLetter(base, job, applicantName(base), await getProfile());
-  const saved = await saveCoverLetter(jobId, res.text, { quiet: true });
+  const accepted = app.atsAccepted || [];
+  const res = await generateCoverLetter(base, job, applicantName(base), await getProfile(), accepted);
+  const saved = await saveCoverLetter(jobId, res.text, { quiet: true, keywords: accepted });
   await logActivity({ jobId, applicationId: app.id, type: 'cover_letter', message: 'Generated cover letter', meta: { engine: res.engine } });
   return { ...saved, engine: res.engine, engineError: res.engineError };
 }
 
-export async function saveCoverLetter(jobId, text, { quiet = false } = {}) {
+const sameSet = (a = [], b = []) => JSON.stringify([...a].map((x) => x.toLowerCase()).sort()) === JSON.stringify([...b].map((x) => x.toLowerCase()).sort());
+
+/** True when the letter was written before the current set of accepted keywords. */
+export const coverLetterStale = (app) => Boolean(app.coverLetterText) && !sameSet(app.coverLetterKeywords || [], app.atsAccepted || []);
+
+export async function saveCoverLetter(jobId, text, { quiet = false, keywords } = {}) {
   const job = await getJob(jobId);
   const app = await ensureApplication(jobId);
   const { base } = await loadBase(app.baseResume || defaultResumeKind(job));
   const name = applicantName(base);
   const pdf = await renderCoverLetterPdf({ ...(await letterHeader(base, job, name)), name, text });
   await saveDocument(app.id, 'cover_letter_pdf', `${lastName(name)}_Cover_Letter_${safeFilePart(job.companyName)}.pdf`, pdf);
-  const updated = await updateApp(app.id, { coverLetterText: text });
+  const updated = await updateApp(app.id, { coverLetterText: text, ...(keywords ? { coverLetterKeywords: keywords } : {}) });
   if (!quiet) await logActivity({ jobId, applicationId: app.id, type: 'cover_letter', message: 'Edited cover letter' });
   return { application: updated, text };
 }
@@ -198,6 +240,8 @@ export async function studioState(jobId) {
     company: job.company,
     application: { ...app, tailoredResumeJson: undefined },
     tailored,
+    history: await tailoringHistory(app.id),
+    coverLetterStale: coverLetterStale(app),
     defaultKind: app.baseResume || defaultResumeKind(job),
     recipient: recipientFor(job),
     resumes: { AI: Boolean(await getResume('AI')), SDE: Boolean(await getResume('SDE')) },

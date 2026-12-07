@@ -4,7 +4,8 @@ import { sentences, joinList } from './text.js';
 
 /**
  * ATS tailoring. Rules that hold for both engines:
- *  - nothing is added that the base resume does not already say;
+ *  - nothing is added that the base resume does not already say, except the missing JD
+ *    keywords you explicitly accept in the Apply drawer (they go into the skills line);
  *  - bullets keep their exact wording, only their order changes;
  *  - the JD's spelling of a skill is added only when the resume already has that skill
  *    under another spelling (e.g. JD "NodeJS" vs resume "Node.js").
@@ -59,15 +60,37 @@ const relevance = (text, jdSkills) => {
 
 const stableSortBy = (arr, score) => arr.map((v, i) => ({ v, i, s: score(v) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.v);
 
-/** Local tailoring: reorder by relevance and align the summary to the role, using only resume facts. */
-export function tailorLocal(base, job) {
+const uniqCi = (list) => {
+  const seen = new Set();
+  return list.filter((x) => { const k = String(x).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+};
+
+/** Put accepted keywords on the "Key skills for this role" line (a skills section is created if the resume has none). */
+function addAccepted(r, accepted) {
+  if (!accepted.length) return;
+  let sec = r.sections.find((s) => s.type === 'skills');
+  if (!sec) {
+    sec = { title: 'SKILLS', type: 'skills', groups: [] };
+    const at = r.sections.findIndex((s) => s.type === 'paragraph');
+    r.sections.splice(at + 1, 0, sec);
+  }
+  let g = sec.groups.find((x) => x.added);
+  if (!g) { g = { label: 'Key skills for this role', items: [], added: true }; sec.groups.unshift(g); }
+  g.items = uniqCi([...g.items, ...accepted]);
+}
+
+/**
+ * Local tailoring: reorder by relevance and align the summary to the role, using only resume
+ * facts plus the keywords you accepted.
+ */
+export function tailorLocal(base, job, { accepted = [] } = {}) {
   const r = structuredClone(base);
   const jd = jobText(job);
   const jdSkills = extractSkills(jd);
   const resumeText = resumeToText(base);
   const have = new Set(extractSkills(resumeText));
   const matchedSkills = jdSkills.filter((s) => have.has(s));
-  const jdTerms = matchedSkills.map((s) => literalSpelling(s, jd) || s);
+  const jdTerms = uniqCi([...matchedSkills.map((s) => literalSpelling(s, jd) || s), ...accepted]);
 
   for (const s of r.sections) {
     if (s.type === 'paragraph' && /summary|profile|objective|about/i.test(s.title) && s.paragraphs.length) {
@@ -90,6 +113,7 @@ export function tailorLocal(base, job) {
     }
     if (s.type === 'list') for (const b of s.blocks) if (b.type === 'bullets') b.items = stableSortBy(b.items, (t) => relevance(t, jdSkills));
   }
+  addAccepted(r, accepted);
   return { resume: r, notes: [] };
 }
 
@@ -113,10 +137,10 @@ const TAILOR_SCHEMA = {
 };
 
 /** Claude tailoring: rewrites the summary and picks bullet order; the result is validated against the resume. */
-export async function tailorClaude(base, job) {
-  const local = tailorLocal(base, job).resume;
+export async function tailorClaude(base, job, { accepted = [] } = {}) {
+  const local = tailorLocal(base, job, { accepted }).resume;
   const resumeText = resumeToText(base);
-  const have = new Set(extractSkills(resumeText));
+  const have = new Set([...extractSkills(resumeText), ...extractSkills(accepted.join(', '))]);
   const blocks = [];
   base.sections.forEach((s, si) => {
     if (s.type !== 'experience') return;
@@ -129,12 +153,13 @@ export async function tailorClaude(base, job) {
     system: [{
       type: 'text',
       text: `You tailor a resume to a job for ATS screening. Hard rules:
-- Never invent experience, employers, metrics, tools or years. Use only facts in the resume.
+- Never invent experience, employers, metrics, tools or years. Use only facts in the resume and the confirmed skills list.
+- confirmed_skills are skills the candidate confirmed they have although the resume doesn't mention them; you may name them in the summary and key_skills, but never attach them to a specific employer, project or number.
 - summary: 3-4 sentences, plain English, opening with the candidate's real years of experience and the target role title; mention only skills that appear in the resume. No buzzwords (delve, leverage, synergy, passionate, thrilled, esteemed, testament).
 - key_skills: up to 12 skills that BOTH the job asks for AND the resume shows; write each in the job posting's spelling.
 - bullet_order: for each bullet block id, the indices of its bullets from most to least relevant to the job. Include every index exactly once.`,
     }],
-    user: `<job>\nCompany: ${job.companyName || ''}\nTitle: ${job.title}\n${jobText(job).slice(0, 10000)}\n</job>\n<resume>\n${resumeText}\n</resume>\n<bullet_blocks>\n${JSON.stringify(blocks)}\n</bullet_blocks>`,
+    user: `<job>\nCompany: ${job.companyName || ''}\nTitle: ${job.title}\n${jobText(job).slice(0, 10000)}\n</job>\n<resume>\n${resumeText}\n</resume>\n<confirmed_skills>\n${accepted.join(', ')}\n</confirmed_skills>\n<bullet_blocks>\n${JSON.stringify(blocks)}\n</bullet_blocks>`,
     schema: TAILOR_SCHEMA,
     maxTokens: 8000,
     effort: 'medium',
@@ -157,6 +182,7 @@ export async function tailorClaude(base, job) {
       skillsSec.groups.unshift({ label: 'Key skills for this role', items: backed, added: true });
     }
   }
+  addAccepted(r, accepted);
   // Bullet order: apply only complete permutations.
   for (const bo of out.bullet_order) {
     const [si, ei, bi] = bo.block.split('.').map(Number);
@@ -169,9 +195,37 @@ export async function tailorClaude(base, job) {
   return { resume: r, notes };
 }
 
-export async function tailorResume(base, job) {
-  const result = await withFallback(() => tailorClaude(base, job), () => tailorLocal(base, job), 'tailor');
+const lc = (x) => String(x).toLowerCase();
+
+/**
+ * Keep only decisions about keywords this JD is still missing from the base resume, in the JD's
+ * spelling. A keyword can't be both accepted and rejected (accepted wins).
+ */
+export function cleanDecisions(before, { accepted = [], rejected = [] } = {}) {
+  const missing = new Map(before.missing.map((k) => [lc(k), k]));
+  const acc = uniqCi(accepted.map((k) => missing.get(lc(k))).filter(Boolean));
+  const accSet = new Set(acc.map(lc));
+  const rej = uniqCi(rejected.map((k) => missing.get(lc(k))).filter((k) => k && !accSet.has(lc(k))));
+  return { accepted: acc, rejected: rej };
+}
+
+/**
+ * Tailor and score. `accepted` keywords are added to the resume, `rejected` ones are kept out
+ * and listed separately; `ats.keywords` is what gets saved in tailoring_runs.
+ */
+export async function tailorResume(base, job, decisions = {}) {
   const before = atsScore(resumeToText(base), job);
+  const { accepted, rejected } = cleanDecisions(before, decisions);
+  const result = await withFallback(() => tailorClaude(base, job, { accepted }), () => tailorLocal(base, job, { accepted }), 'tailor');
   const after = atsScore(resumeToText(result.resume), job);
-  return { ...result, ats: { before, after } };
+  const afterMatched = new Set(after.matched.map(lc));
+  const rej = new Set(rejected.map(lc));
+  const keywords = {
+    matched: before.matched,
+    reworded: before.synonymOnly.filter((k) => afterMatched.has(lc(k))),
+    added: accepted.filter((k) => afterMatched.has(lc(k))),
+    rejected,
+    missing: after.missing.filter((k) => !rej.has(lc(k))),
+  };
+  return { ...result, ats: { before, after, keywords } };
 }

@@ -15,8 +15,11 @@ const jobId = (req) => {
 studioRouter.get('/:jobId', async (req, res) => res.json(await studioState(jobId(req))));
 
 studioRouter.post('/:jobId/resume', async (req, res) => {
-  const { kind, summary, headline } = req.body || {};
-  res.json(await tailorForJob(jobId(req), { kind, summary, headline }));
+  const { kind, summary, headline, accepted, rejected } = req.body || {};
+  for (const [k, v] of [['accepted', accepted], ['rejected', rejected]]) {
+    if (v != null && (!Array.isArray(v) || v.some((x) => typeof x !== 'string'))) throw httpError(400, `${k} must be a list of keywords`);
+  }
+  res.json(await tailorForJob(jobId(req), { kind, summary, headline, accepted, rejected }));
 });
 
 studioRouter.post('/:jobId/cover-letter', async (req, res) => res.json(await coverLetterForJob(jobId(req), req.body || {})));

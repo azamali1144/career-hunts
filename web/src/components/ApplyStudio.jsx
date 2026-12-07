@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText, Mail, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check } from 'lucide-react';
+import { FileText, Mail, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
 import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, Field, inputCls, textareaCls, cx } from './ui.jsx';
@@ -18,27 +18,104 @@ function Score({ label, value, tone }) {
   );
 }
 
+const lc = (x) => String(x).toLowerCase();
+
+/** Keyword buckets for a tailoring result (older results have no `keywords`, so derive them). */
+function keywordsOf(ats) {
+  if (ats.keywords) return ats.keywords;
+  return { matched: ats.before.matched, reworded: ats.before.synonymOnly, added: [], rejected: [], missing: ats.after.missing };
+}
+
+const ROW = 'flex flex-wrap items-center gap-1.5';
+const LABEL = 'w-20 shrink-0 text-mut';
+
+/** One missing keyword with Add / Reject buttons. */
+function KeywordChoice({ term, state, onChange }) {
+  const tone = state === 'accepted'
+    ? 'border-sky-600/40 bg-sky-600/10 text-sky-800 dark:text-sky-300'
+    : state === 'rejected' ? 'border-line text-mut line-through decoration-mut/50' : 'border-dashed border-ink/30 text-ink';
+  return (
+    <span className={cx('inline-flex items-center rounded-full border pl-2 text-[12px] leading-6', tone)}>
+      <span className="pr-1">{term}</span>
+      <button type="button" title={`Add “${term}” to the tailored resume`} aria-label={`Add ${term}`} aria-pressed={state === 'accepted'}
+        onClick={() => onChange(state === 'accepted' ? 'pending' : 'accepted')}
+        className={cx('grid size-6 place-items-center rounded-full', state === 'accepted' ? 'bg-sky-600 text-white' : 'hover:bg-sky-600/15 hover:text-sky-700')}><Check className="size-3.5" /></button>
+      <button type="button" title={`Reject “${term}”, keep it off the resume`} aria-label={`Reject ${term}`} aria-pressed={state === 'rejected'}
+        onClick={() => onChange(state === 'rejected' ? 'pending' : 'rejected')}
+        className={cx('grid size-6 place-items-center rounded-full', state === 'rejected' ? 'bg-ink/70 text-bg' : 'hover:bg-red-600/10 hover:text-red-700')}><X className="size-3.5" /></button>
+    </span>
+  );
+}
+
+function TailoringHistory({ runs }) {
+  if (!runs?.length) return null;
+  const list = (xs) => (xs?.length ? xs.join(', ') : '—');
+  return (
+    <details className="rounded-lg border border-line bg-card p-4 text-[13px]">
+      <summary className="cursor-pointer font-medium">Tailoring history ({runs.length})</summary>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-left">
+          <thead className="text-mut"><tr><th className="py-1 pr-3 font-normal">When</th><th className="pr-3 font-normal">Resume</th><th className="pr-3 font-normal">Score</th><th className="pr-3 font-normal">Added</th><th className="pr-3 font-normal">Rejected</th><th className="font-normal">Still missing</th></tr></thead>
+          <tbody>
+            {runs.map((r) => (
+              <tr key={r.id} className="border-t border-line align-top">
+                <td className="py-1.5 pr-3 whitespace-nowrap">{new Date(r.createdAt).toLocaleString()}</td>
+                <td className="pr-3">{r.baseResume === 'AI' ? 'AI/ML' : 'SDE'}</td>
+                <td className="pr-3 whitespace-nowrap tabular-nums">{r.scoreBefore}% → <b>{r.scoreAfter}%</b></td>
+                <td className="pr-3">{list(r.added)}</td>
+                <td className="pr-3">{list(r.rejected)}</td>
+                <td>{list(r.missing)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 function ResumeTab({ jobId, state, reload }) {
   const [kind, setKind] = useState(state.defaultKind);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(state.tailored);
+  const [history, setHistory] = useState(state.history || []);
   const [summary, setSummary] = useState('');
+  const [choice, setChoice] = useState({});
   const [stamp, setStamp] = useState(Date.now());
   const toast = useToast();
   const summarySection = result?.resume?.sections.find((s) => s.type === 'paragraph');
   useEffect(() => { setSummary(summarySection?.paragraphs?.[0] || ''); }, [result]);
 
+  const ats = result?.ats;
+  const kw = ats ? keywordsOf(ats) : null;
+  // Every keyword the base resume is missing, with its saved decision.
+  const saved = {};
+  if (kw) {
+    for (const k of kw.missing) saved[lc(k)] = 'pending';
+    for (const k of kw.rejected) saved[lc(k)] = 'rejected';
+    for (const k of kw.added) saved[lc(k)] = 'accepted';
+  }
+  const candidates = kw ? [...kw.added, ...kw.missing, ...kw.rejected] : [];
+  useEffect(() => { setChoice(saved); }, [result]);
+  const stateOf = (k) => choice[lc(k)] || 'pending';
+  const accepted = candidates.filter((k) => stateOf(k) === 'accepted');
+  const rejected = candidates.filter((k) => stateOf(k) === 'rejected');
+  const dirty = candidates.some((k) => stateOf(k) !== saved[lc(k)]);
+  const total = ats?.after.total || 0;
+  const baseMatched = ats ? ats.after.matched.length - kw.added.length : 0;
+  const projected = total ? Math.round(((baseMatched + accepted.length) / total) * 100) : 0;
+
   const run = async (body = {}) => {
     setBusy(true); setError(null);
     try {
       const r = await api.tailor(jobId, { kind, ...body });
-      setResult(r); setStamp(Date.now()); reload();
-      toast(r.engine === 'claude' ? 'Tailored with Claude' : 'Tailored with the local engine');
+      setResult(r); setHistory(r.history || []); setStamp(Date.now()); reload();
+      toast(`${r.engine === 'claude' ? 'Tailored with Claude' : 'Tailored with the local engine'} · ATS ${r.ats.after.score}%${r.coverLetterStale ? ' · regenerate the cover letter' : ''}`);
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
+  const applyKeywords = () => run({ accepted, rejected });
 
-  const ats = result?.ats;
   const canBoth = state.job.matchedResume === 'Both';
   return (
     <div className="space-y-5 p-5">
@@ -63,10 +140,31 @@ function ResumeTab({ jobId, state, reload }) {
             <div className="mb-3 text-sm font-medium">ATS keyword match</div>
             <div className="flex gap-6"><Score label="Before" value={ats.before.score} /><Score label="After" value={ats.after.score} tone="acc" /></div>
             <div className="mt-4 space-y-2 text-[13px]">
-              <div className="flex flex-wrap items-center gap-1.5"><span className="w-20 text-mut">Matched</span>{ats.after.matched.map((k) => <Pill key={k} className="border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300">{k}</Pill>)}</div>
-              {ats.before.synonymOnly.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="w-20 text-mut">Re-worded</span>{ats.before.synonymOnly.map((k) => <Pill key={k} className="border-acc/40 text-acc">{k}</Pill>)}<span className="text-mut">on the resume under another spelling, now in the job's wording</span></div>}
-              {ats.after.missing.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="w-20 text-mut">Missing</span>{ats.after.missing.map((k) => <Pill key={k} className="border-line text-mut line-through decoration-mut/40">{k}</Pill>)}<span className="text-mut">not on the resume, so not added</span></div>}
+              <div className={ROW}><span className={LABEL}>Matched</span>{kw.matched.length ? kw.matched.map((k) => <Pill key={k} className="border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300">{k}</Pill>) : <span className="text-mut">none</span>}<span className="text-mut">already on the resume</span></div>
+              {kw.reworded.length > 0 && <div className={ROW}><span className={LABEL}>Re-worded</span>{kw.reworded.map((k) => <Pill key={k} className="border-acc/40 text-acc">{k}</Pill>)}<span className="text-mut">on the resume under another spelling, now in the job's wording</span></div>}
+              {kw.added.length > 0 && <div className={ROW}><span className={LABEL}>Added</span>{kw.added.map((k) => <Pill key={k} className="border-sky-600/40 bg-sky-600/10 text-sky-800 dark:text-sky-300">{k}</Pill>)}<span className="text-mut">you accepted these; they're on the Key skills line</span></div>}
             </div>
+
+            {candidates.length > 0 && (
+              <div className="mt-4 border-t border-line pt-3 text-[13px]">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">Missing keywords: add or reject each one</span>
+                  <span className="text-mut">
+                    {accepted.length} added · {rejected.length} rejected · {candidates.length - accepted.length - rejected.length} undecided
+                  </span>
+                </div>
+                <div className={ROW}>
+                  {candidates.map((k) => <KeywordChoice key={lc(k)} term={k} state={stateOf(k)} onChange={(v) => setChoice((c) => ({ ...c, [lc(k)]: v }))} />)}
+                </div>
+                <p className="mt-2 text-[12.5px] text-mut">Add only skills you really have. Added keywords go on the “Key skills for this role” line and into the next cover letter; your experience bullets are never changed.</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="accent" onClick={applyKeywords} busy={busy} disabled={!dirty}><Wand2 className="size-4" />Apply keywords · {projected}%</Button>
+                  <Button size="sm" onClick={() => setChoice(Object.fromEntries(candidates.map((k) => [lc(k), stateOf(k) === 'rejected' ? 'rejected' : 'accepted'])))}><Check className="size-4" />Add all undecided</Button>
+                  {dirty && <Button size="sm" variant="ghost" onClick={() => setChoice(saved)}><RotateCcw className="size-4" />Undo changes</Button>}
+                  {dirty && <span className="text-[12.5px] text-mut">Score after applying: {ats.after.score}% → {projected}%</span>}
+                </div>
+              </div>
+            )}
             {result.notes?.length > 0 && <p className="mt-3 text-[12.5px] text-mut">{result.notes.join(' ')}</p>}
           </section>
 
@@ -81,10 +179,12 @@ function ResumeTab({ jobId, state, reload }) {
             <div className="mb-2 font-medium">What changed</div>
             <ul className="list-disc space-y-1 pl-5 text-mut">
               <li>Summary opens with the target role; sentences ordered by relevance.</li>
-              <li>"Key skills for this role" line added from skills already on the resume.</li>
+              <li>"Key skills for this role" line added from skills already on the resume{kw.added.length ? `, plus the ${kw.added.length} keyword${kw.added.length > 1 ? 's' : ''} you added` : ''}.</li>
               <li>Skill groups and experience bullets reordered by keyword relevance. Bullet wording is unchanged.</li>
             </ul>
           </section>
+
+          <TailoringHistory runs={history} />
 
           <section className="flex flex-wrap gap-2">
             <a className="inline-flex h-10 items-center gap-1.5 rounded-md bg-ink px-3.5 text-sm font-medium text-bg" href={`${api.fileUrl(jobId, 'resume.pdf')}?t=${stamp}`} download="Resume.pdf"><Download className="size-4" />Download Tailored Resume (PDF)</a>
@@ -121,6 +221,12 @@ function CoverLetterTab({ jobId, state, reload }) {
         {text && <Button onClick={save} busy={busy === 'save'} disabled={!dirty}><Check className="size-4" />Save edits</Button>}
       </div>
       <ErrorNote error={error} />
+      {text && state.coverLetterStale && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="size-4" />
+          <span>The resume's added keywords changed since this letter was written{state.application.atsAccepted?.length ? ` (now: ${state.application.atsAccepted.join(', ')})` : ''}. Regenerate to match the tailored resume.</span>
+        </div>
+      )}
       {text ? (
         <>
           <textarea className={cx(textareaCls, 'min-h-[420px] w-full font-[450]')} value={text} onChange={(e) => { setText(e.target.value); setDirty(true); }} aria-label="Cover letter text" />

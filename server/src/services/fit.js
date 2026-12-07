@@ -2,6 +2,7 @@ import { extractSkills, skillDomain } from './keywords.js';
 import { claudeJson, withFallback } from './ai.js';
 import { resumeTexts, RESUME_LABEL } from './resumes.js';
 import { screenJob } from './screen.js';
+import { bestByDescription, hasDescription } from './match.js';
 
 const TECH_TITLE = /\b(engineer|developer|architect|devops|sre|full[ -]?stack|back[ -]?end|front[ -]?end|programmer|software|data|ai|ml|machine learning|llm|cto|head of engineering|technical lead|tech lead|team lead|platform|cloud|solutions?)\b/i;
 const NON_TECH = /\b(sales|recruit(er|ment)|talent acquisition|hr\b|human resources|marketing|seo|ppc|content writer|accountant|finance|admin(istrative)? (officer|assistant)|receptionist|call cent(er|re)|customer support|bpo|graphic designer|ui\/ux|ux|designer|video editor|business development|bdm|coordinator|office boy|driver)\b/i;
@@ -41,8 +42,12 @@ export function evaluateFitLocal(job, texts = resumeTexts()) {
   const aiRole = AI_TITLE.test(title) || aiSkillCount >= 2;
   const sdeSkillCount = jdSkills.filter((s) => skillDomain(s) !== 'ai').length;
 
+  // With a description, the resume that has more of its skills wins (ties: the title's pick).
+  // Without one, the title and listed stack decide, as before.
+  const byDesc = bestByDescription(job, texts);
   let matchedResume;
-  if (aiRole && sdeSkillCount >= 3 && score.SDE.coverage >= 0.5) matchedResume = 'Both';
+  if (byDesc) matchedResume = byDesc.kind;
+  else if (aiRole && sdeSkillCount >= 3 && score.SDE.coverage >= 0.5) matchedResume = 'Both';
   else if (aiRole) matchedResume = 'AI';
   else if (score.AI.coverage > score.SDE.coverage + 0.25 && score.AI.hasResume) matchedResume = 'AI';
   else matchedResume = 'SDE';
@@ -128,5 +133,42 @@ export async function evaluateFit(job) {
   const texts = resumeTexts();
   const screen = screenJob(job, texts);
   if (!screen.ok) return { matchedResume: null, fitScore: null, fitReasoning: screen.reason };
-  return withFallback(() => evaluateFitClaude(job, texts), () => evaluateFitLocal(job, texts), 'fit');
+  const fit = await withFallback(() => evaluateFitClaude(job, texts), () => evaluateFitLocal(job, texts), 'fit');
+  // A job with a description always goes to the resume that matches its description best.
+  const byDesc = fit.matchedResume && hasDescription(job) ? bestByDescription(job, texts) : null;
+  if (byDesc && byDesc.kind !== fit.matchedResume) {
+    const local = evaluateFitLocal(job, texts);
+    if (local.matchedResume) return { ...local, engine: fit.engine };
+  }
+  return fit;
+}
+
+/**
+ * Re-pick the resume for every job that has a description (the one matching more of its skills).
+ * Only rows whose resume changes are touched; their fit and reasoning are re-judged locally.
+ * Jobs without a description keep their title-based resume. Idempotent.
+ */
+export async function rematchResumes({ dry = false, ids = null, log = () => {} } = {}) {
+  const { q, nowIso } = await import('../db/client.js');
+  const texts = resumeTexts();
+  const out = { checked: 0, changed: [] };
+  if (!texts.AI && !texts.SDE) return out;
+  const rows = await q(`SELECT j.id, j.title, j.location, j.tech_stack AS "techStack", j.job_description_raw AS "jobDescriptionRaw",
+      j.matched_resume AS "matchedResume", j.fit_score AS "fitScore", c.name AS "companyName"
+    FROM jobs j JOIN companies c ON c.id = j.company_id
+    WHERE length(trim(coalesce(j.job_description_raw, ''))) >= 200 AND ($1::int[] IS NULL OR j.id = ANY($1::int[]))`, [ids?.length ? ids : null]);
+  for (const job of rows) {
+    out.checked += 1;
+    const best = bestByDescription(job, texts);
+    if (!best || best.kind === job.matchedResume) continue;
+    const fit = evaluateFitLocal(job, texts);
+    if (!fit.matchedResume) continue; // never hide a role here
+    out.changed.push({ id: job.id, title: job.title, company: job.companyName, from: `${job.matchedResume || '-'}/${job.fitScore || '-'}`, to: `${fit.matchedResume}/${fit.fitScore}` });
+    if (!dry) {
+      await q('UPDATE jobs SET matched_resume = $1, fit_score = $2, fit_reasoning = $3, updated_at = $4 WHERE id = $5',
+        [fit.matchedResume, fit.fitScore, fit.fitReasoning, nowIso(), job.id]);
+    }
+  }
+  if (out.changed.length) log(`[match] ${dry ? 'would re-pick' : 're-picked'} the resume for ${out.changed.length} of ${out.checked} job(s) with a description`);
+  return out;
 }

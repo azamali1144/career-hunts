@@ -235,14 +235,15 @@ export async function studioState(jobId) {
   const job = await getJob(jobId);
   const app = await ensureApplication(jobId);
   const tailored = app.tailoredResumeJson ? JSON.parse(app.tailoredResumeJson) : null;
+  const match = matchFor(job);
   return {
-    job: { ...job, company: undefined, match: matchFor(job) },
+    job: { ...job, company: undefined, match },
     company: job.company,
     application: { ...app, tailoredResumeJson: undefined },
     tailored,
     history: await tailoringHistory(app.id),
     coverLetterStale: coverLetterStale(app),
-    defaultKind: app.baseResume || defaultResumeKind(job),
+    defaultKind: app.baseResume || match.resume || defaultResumeKind(job),
     recipient: recipientFor(job),
     resumes: { AI: Boolean(await getResume('AI')), SDE: Boolean(await getResume('SDE')) },
   };

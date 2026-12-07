@@ -13,6 +13,9 @@ try {
 }
 await seedIfEmpty().catch((e) => console.error('[seed] first-boot seed failed:', e.message));
 await syncResumes().catch((e) => console.error('[resumes] could not read resumes:', e.message));
+// Jobs with a description use the resume that matches it best (also fixes older rows). Runs in the background.
+import('./services/fit.js').then(({ rematchResumes }) => rematchResumes({ log: console.log }))
+  .catch((e) => console.error('[match] could not re-pick resumes:', e.message));
 await startScheduler();
 
 createApp().listen(config.port, config.host, () => {

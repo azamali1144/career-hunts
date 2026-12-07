@@ -17,7 +17,8 @@
     "db:import-sqlite": "node --env-file-if-exists=../.env src/db/import-sqlite.js",
     "companies:import": "node --env-file-if-exists=../.env src/db/import-companies.js",
     "jobs:import": "node --env-file-if-exists=../.env src/db/import-jobs.js",
-    "jobs:enrich": "node --env-file-if-exists=../.env src/db/enrich-jobs.js"
+    "jobs:enrich": "node --env-file-if-exists=../.env src/db/enrich-jobs.js",
+    "jobs:rematch": "node --env-file-if-exists=../.env src/db/rematch.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

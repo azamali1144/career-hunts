@@ -22,3 +22,25 @@ test('a Both job uses the better resume, and a job without skills has no percent
   assert.equal(both.percent, 100);
   assert.equal(matchFor({ title: 'Senior Engineer', techStack: '', matchedResume: 'SDE' }, texts).percent, null);
 });
+
+const longDesc = (s) => `${s} `.repeat(3) + 'We are a growing product team building software for customers across the region and value ownership.';
+
+test('with a description, the resume that matches the description wins over the title and the stored pick', async () => {
+  const { bestByDescription } = await import('../src/services/match.js');
+  const { evaluateFitLocal } = await import('../src/services/fit.js');
+  // Title says AI, but the description is all backend work.
+  const job = { title: 'AI Engineer', matchedResume: 'AI', jobDescriptionRaw: longDesc('You will build Node.js and NestJS APIs with Express, MongoDB, React and TypeScript on AWS Lambda.') };
+  const m = matchFor(job, texts);
+  assert.equal(m.resume, 'SDE');
+  assert.equal(m.basis, 'description');
+  assert.equal(bestByDescription(job, texts).kind, 'SDE');
+  assert.equal(evaluateFitLocal(job, texts).matchedResume, 'SDE');
+});
+
+test('without a description the title decides, and a tie goes to the title', () => {
+  const noDesc = matchFor({ title: 'AI Engineer', techStack: 'Docker, AWS', matchedResume: 'AI', jobDescriptionRaw: 'short' }, texts);
+  assert.equal(noDesc.resume, 'AI');
+  assert.equal(noDesc.basis, 'title');
+  const tie = matchFor({ title: 'Senior Backend Engineer', jobDescriptionRaw: longDesc('Docker and AWS experience.') }, texts);
+  assert.equal(tie.resume, 'SDE');
+});

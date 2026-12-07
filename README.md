@@ -39,7 +39,7 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 - KPI bar (Total matching roles, New today, Pending review, Applied, Emails sent, Interviews). Clicking a card filters the table.
 - Filters: resume (AI/ML, Senior SDE, Both), fit (Strong/Good/Partial), application status, email status, work mode (Islamabad on-site, Hybrid, Remote), free-text search.
 - Sorts: Newest ingested (default: `ingested_at DESC, fit`), Match % (high → low or low → high), Best fit, Company A–Z, Application status.
-- **Match %** next to Fit (and in the Apply and details drawers, with the matched and missing skills): the share of the job's skills that the matched resume already has. Click the **Fit · Match** column header to sort by match % high → low, click again for low → high (same as the Sort menu). Jobs without a match % go last.
+- **Match %** next to Fit (and in the Apply and details drawers, with the matched and missing skills): the share of the job's skills that the matched resume already has. **Which resume:** when the job has a description (200+ characters), the resume that has more of its skills wins (a tie goes to what the description is about: 2+ AI skills → AI/ML, none → Senior SDE, otherwise the title). Without a description the title decides. The server re-checks this on every start and after a resume upload, and `npm run jobs:enrich` applies it as each description is saved; only jobs whose resume changes are updated (their fit is re-judged locally). Click the **Fit · Match** column header to sort by match % high → low, click again for low → high (same as the Sort menu). Jobs without a match % go last.
 - Row colours: new rows get a warm tint, a 3px `#ff4f00` left edge and a `NEW` pill; opened rows turn plain; once the status moves past Pending the row takes that status's colour (blue Applied, amber Interviewing, violet Technical Test, green Offer, grey Rejected/Ghosted); a row waiting for delete confirmation turns light red.
 - **Rows never move** when you open a job, change its status, toggle the email pill or confirm a delete: the row is updated where it is and only the KPI cards refresh. The list re-orders only when you change a filter, the sort or the location, or reload.
 - Location column: the posting's location and work mode, plus the company's area, city and country.
@@ -370,6 +370,7 @@ Run from the repository root.
 | `npm run scrape` | One sync from the terminal with a live log |
 | `npm run scrape -- 27 84` | Sync only company ids 27 and 84 |
 | `npm run jobs:enrich [-- --rescore]` | Fill empty job descriptions from each posting URL |
+| `npm run jobs:rematch [-- --dry]` | Re-pick the best resume for every job with a description (`--dry` lists the changes only; the server also does this on start) |
 | `npm run jobs:recheck` | Remove roles that don't fit your resumes (`-- --dry` to only list them) |
 | `npm test` | Server unit tests (`node --test`); set `TEST_DATABASE_URL` to an empty test database to also run the PostgreSQL tests |
 | `npm run db:generate --workspace server` | Generate a new migration after editing `schema.js` |

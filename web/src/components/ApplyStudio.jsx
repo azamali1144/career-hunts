@@ -121,11 +121,19 @@ function ResumeTab({ jobId, state, reload }) {
     <div className="space-y-5 p-5">
       <section className="flex flex-wrap items-end gap-3">
         <Field label="Base resume">
-          <div className="inline-flex overflow-hidden rounded-md border border-line bg-card" role="group">
-            {[['AI', 'AI/ML (Azam_Resume.pdf)'], ['SDE', 'Senior SDE (Resume.pdf)']].map(([k, l]) => (
-              <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k} disabled={!state.resumes[k]}
-                className={cx('h-10 px-3 text-sm disabled:opacity-40', kind === k ? 'bg-ink text-bg' : 'hover:bg-sunk')}>{l}</button>
-            ))}
+          <div className="inline-flex gap-1 rounded-lg border border-line bg-sunk p-1" role="radiogroup" aria-label="Base resume">
+            {[['AI', 'AI/ML', 'Azam_Resume.pdf'], ['SDE', 'Senior SDE', 'Resume.pdf']].map(([k, l, file]) => {
+              const on = kind === k;
+              return (
+                <button key={k} type="button" role="radio" aria-checked={on} onClick={() => setKind(k)} disabled={!state.resumes[k]}
+                  className={cx('flex h-10 items-center gap-2 rounded-md px-3 text-left text-sm transition-colors disabled:opacity-40',
+                    on ? 'bg-card text-acc shadow-sm ring-1 ring-acc/60' : 'text-mut hover:bg-card/60 hover:text-ink')}>
+                  <span className={cx('grid size-4 place-items-center rounded-full border', on ? 'border-acc bg-acc text-white' : 'border-line bg-card')}>{on && <Check className="size-3" strokeWidth={3} />}</span>
+                  <span className="leading-tight"><span className="font-medium">{l}</span> <span className={cx('text-[12px]', on ? 'text-acc/80' : 'text-mut')}>({file})</span></span>
+                  {k === (state.job.match?.resume || state.defaultKind) && <span className="rounded-full bg-emerald-600/10 px-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">best match</span>}
+                </button>
+              );
+            })}
           </div>
         </Field>
         <Button variant="accent" onClick={() => run()} busy={busy}><Wand2 className="size-4" />{result ? 'Re-tailor' : 'Tailor resume'}</Button>
@@ -321,7 +329,7 @@ function MatchPanel({ match }) {
     <div className="flex flex-wrap items-start gap-x-6 gap-y-2 border-b border-line px-5 py-3 text-[13px]">
       <div className="flex items-center gap-2">
         <MatchMeter percent={match.percent} size="lg" />
-        <span className="text-mut">match with your {RESUME_NAME[match.resume] || 'resume'} ({match.matched.length} of {match.total} skills)</span>
+        <span className="text-mut">match with your {RESUME_NAME[match.resume] || 'resume'} ({match.matched.length} of {match.total} skills, {match.basis === 'description' ? 'from the job description' : 'from the title; no description yet'})</span>
       </div>
       <div className="flex min-w-0 flex-1 flex-wrap gap-1">
         {match.matched.map((s) => <Pill key={`m-${s}`} className="border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300">{s}</Pill>)}

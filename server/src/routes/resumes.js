@@ -24,5 +24,7 @@ resumesRouter.post('/:kind', upload.single('file'), async (req, res) => {
   if (!req.file) throw httpError(400, 'Attach a PDF as "file"');
   if (!/pdf/i.test(req.file.mimetype) && !/\.pdf$/i.test(req.file.originalname)) throw httpError(400, 'Only PDF resumes are supported');
   const saved = await saveResume(kind, req.file.buffer, req.file.originalname);
-  res.json({ kind, fileName: saved.fileName, uploadedAt: saved.uploadedAt });
+  const { rematchResumes } = await import('../services/fit.js');
+  const rematch = await rematchResumes({ log: console.log });
+  res.json({ kind, fileName: saved.fileName, uploadedAt: saved.uploadedAt, rematched: rematch.changed.length });
 });

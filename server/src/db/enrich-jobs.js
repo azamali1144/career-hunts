@@ -57,7 +57,16 @@ async function rescore(job, text) {
 async function save(job, text, { dry, doRescore, report }) {
   if (dry) return;
   await q('UPDATE jobs SET job_description_raw = $1, updated_at = $2 WHERE id = $3', [text, nowIso(), job.id]);
-  if (!doRescore) return;
+  if (!doRescore) {
+    // The description now decides which resume fits best.
+    const { loadResumeTexts } = await import('../services/resumes.js');
+    const { rematchResumes } = await import('../services/fit.js');
+    rescore.ready ||= loadResumeTexts();
+    await rescore.ready;
+    const r = await rematchResumes({ ids: [job.id] });
+    for (const c of r.changed) report.rescored.push({ id: c.id, title: c.title, from: c.from, to: c.to });
+    return;
+  }
   const fit = await rescore(job, text);
   if (!fit.matchedResume) {
     // Never delete or hide a role here: list it so you can decide (npm run jobs:recheck removes misfits).

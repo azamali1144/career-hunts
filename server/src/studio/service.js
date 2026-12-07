@@ -6,7 +6,7 @@ import { getResume } from '../services/resumes.js';
 import { logActivity } from '../services/activity.js';
 import { sendMail } from '../services/mailer.js';
 import { parseResume } from './parseResume.js';
-import { tailorResume } from './tailor.js';
+import { tailorResume, scoreTailoring } from './tailor.js';
 import { generateCoverLetter, currentPosition } from './coverLetter.js';
 import { generateEmail, lintEmail } from './email.js';
 import { renderResumePdf, renderResumeDocx, renderCoverLetterPdf } from './render.js';
@@ -15,7 +15,7 @@ import { httpError } from '../routes/util.js';
 import { getProfile } from '../services/profile.js';
 import { blockAppliedJob } from '../services/cleanup.js';
 import { matchFor } from '../services/match.js';
-import { ensureKeywords } from '../services/jdKeywords.js';
+import { ensureKeywords, keywordsHash } from '../services/jdKeywords.js';
 import { aiEnabled, modelFor, MODEL_LABEL } from '../services/ai.js';
 
 const AI_TITLE = /\b(ai|ml|machine learning|llm|genai|generative|nlp|data scien|deep learning|agentic|prompt)\b/i;
@@ -101,7 +101,7 @@ export async function tailorForJob(jobId, { kind, summary, headline, accepted, r
   await saveDocument(app.id, 'resume_docx', `${stem}.docx`, await renderResumeDocx(resume));
   const updated = await updateApp(app.id, {
     baseResume: useKind,
-    tailoredResumeJson: JSON.stringify({ resume, ats: result.ats, engine: result.engine, notes: result.notes }),
+    tailoredResumeJson: JSON.stringify({ resume, ats: result.ats, engine: result.engine, notes: result.notes, jobHash: keywordsHash(job), keywordSource: result.ats.after.source }),
     atsBefore: result.ats.before.score,
     atsAfter: result.ats.after.score,
     atsAccepted: kw.added,
@@ -238,8 +238,21 @@ export async function sendEmailForJob(jobId) {
 export async function studioState(jobId) {
   const job = await getJob(jobId);
   const app = await ensureApplication(jobId);
-  const tailored = app.tailoredResumeJson ? JSON.parse(app.tailoredResumeJson) : null;
+  let tailored = app.tailoredResumeJson ? JSON.parse(app.tailoredResumeJson) : null;
   const match = matchFor(job);
+  // The job's description or keywords changed since this resume was tailored (e.g. jobs:enrich
+  // filled the description later): score the saved resume against the job as it is now, and
+  // flag it so the drawer asks for a re-tailor.
+  if (tailored && (tailored.jobHash !== keywordsHash(job) || (tailored.keywordSource || 'dictionary') !== match.keywordSource)) {
+    try {
+      const { base } = await loadBase(app.baseResume || defaultResumeKind(job));
+      const ats = scoreTailoring(base, tailored.resume, job, { accepted: app.atsAccepted || [], rejected: app.atsRejected || [] });
+      // Older saves have no jobHash: only call it stale when the scores actually differ.
+      const differs = tailored.jobHash ? true
+        : ats.after.total !== tailored.ats?.after?.total || ats.after.score !== tailored.ats?.after?.score || ats.before.score !== tailored.ats?.before?.score;
+      if (differs) tailored = { ...tailored, ats, stale: true };
+    } catch { /* base resume missing: show the saved scores */ }
+  }
   return {
     job: { ...job, company: undefined, match },
     company: job.company,

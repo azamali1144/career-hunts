@@ -146,6 +146,13 @@ function ResumeTab({ jobId, state, reload }) {
         <>
           <section className="rounded-lg border border-line bg-card p-4">
             <div className="mb-3 text-sm font-medium">ATS keyword match</div>
+            {result.stale && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="size-4" />
+                <span>The job description changed after this resume was tailored. Scores below are re-checked against it; click <b>Re-tailor</b> to update the resume and files.</span>
+              </div>
+            )}
+            {ats.after.total === 0 && <p className="mb-3 text-[13px] text-mut">This posting names no skills we recognise yet, so there is no ATS score. Open the job post to check it.</p>}
             <div className="flex gap-6"><Score label="Before" value={ats.before.score} /><Score label="After" value={ats.after.score} tone="acc" /></div>
             <div className="mt-4 space-y-2 text-[13px]">
               <div className={ROW}><span className={LABEL}>Matched</span>{kw.matched.length ? kw.matched.map((k) => <Pill key={k} className="border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300">{k}</Pill>) : <span className="text-mut">none</span>}<span className="text-mut">already on the resume</span></div>

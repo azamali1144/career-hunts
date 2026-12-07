@@ -217,7 +217,17 @@ export async function tailorResume(base, job, decisions = {}) {
   const before = atsScore(resumeToText(base), job);
   const { accepted, rejected } = cleanDecisions(before, decisions);
   const result = await withFallback(() => tailorClaude(base, job, { accepted }), () => tailorLocal(base, job, { accepted }), 'tailor');
-  const after = atsScore(resumeToText(result.resume), job);
+  return { ...result, ats: scoreTailoring(base, result.resume, job, { accepted, rejected }) };
+}
+
+/**
+ * ATS before (base resume) and after (tailored resume) against the job as it is now, with the
+ * keyword buckets. Also used to re-score a saved tailoring after the job's description changed.
+ */
+export function scoreTailoring(base, tailored, job, decisions = {}) {
+  const before = atsScore(resumeToText(base), job);
+  const { accepted, rejected } = cleanDecisions(before, decisions);
+  const after = atsScore(resumeToText(tailored), job);
   const afterMatched = new Set(after.matched.map(lc));
   const rej = new Set(rejected.map(lc));
   const keywords = {
@@ -227,5 +237,5 @@ export async function tailorResume(base, job, decisions = {}) {
     rejected,
     missing: after.missing.filter((k) => !rej.has(lc(k))),
   };
-  return { ...result, ats: { before, after, keywords } };
+  return { before, after, keywords };
 }

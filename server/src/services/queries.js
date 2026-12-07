@@ -1,6 +1,7 @@
 import { q, q1 } from '../db/client.js';
 import { locationConditions } from './locations.js';
 import { cachedMatch } from './match.js';
+import { jobSource } from './jobSource.js';
 
 /**
  * Read model for the job feed: jobs + company + application, flattened.
@@ -20,7 +21,8 @@ SELECT j.id, j.company_id AS "companyId", c.name AS company, c.careers_url AS "c
        EXISTS (SELECT 1 FROM documents d WHERE d.application_id = a.id AND d.kind = 'cover_letter_pdf') AS "hasCoverLetter",
        a.notes AS notes, a.updated_at AS "applicationUpdatedAt",
        c.address AS "companyAddress", j.job_description_raw AS "jobDescriptionRaw",
-       j.ai_keywords AS "aiKeywords", j.ai_keywords_hash AS "aiKeywordsHash", j.fit_engine AS "fitEngine"
+       j.ai_keywords AS "aiKeywords", j.ai_keywords_hash AS "aiKeywordsHash", j.fit_engine AS "fitEngine",
+       (SELECT ac.message FROM activity ac WHERE ac.job_id = j.id AND ac.type = 'ingested' ORDER BY ac.id LIMIT 1) AS "ingestedVia"
 FROM jobs j
 JOIN companies c ON c.id = j.company_id
 LEFT JOIN applications a ON a.job_id = j.id`;
@@ -87,9 +89,9 @@ export async function queryJobs(query = {}) {
 
 /** Adds the match percentage and drops the (long) description from list rows. */
 function withMatch(row) {
-  const { jobDescriptionRaw, aiKeywords, aiKeywordsHash, ...rest } = row;
+  const { jobDescriptionRaw, aiKeywords, aiKeywordsHash, ingestedVia, ...rest } = row;
   const m = cachedMatch(row);
-  return { ...rest, matchPercent: m.percent, matchResume: m.resume, matchedSkills: m.matched, missingSkills: m.missing, keywordSource: m.keywordSource, matchBasis: m.basis };
+  return { ...rest, source: jobSource(row), matchPercent: m.percent, matchResume: m.resume, matchedSkills: m.matched, missingSkills: m.missing, keywordSource: m.keywordSource, matchBasis: m.basis };
 }
 
 export async function getJobRow(id) {

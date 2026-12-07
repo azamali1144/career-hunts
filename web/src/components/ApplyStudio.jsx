@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FileText, Mail, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
-import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, EngineNote, Field, inputCls, textareaCls, cx } from './ui.jsx';
+import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, EngineNote, SourceTag, Field, inputCls, textareaCls, cx } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
 
 function copy(text, toast, label = 'Copied') {
@@ -368,6 +368,7 @@ export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
           <MatchMeter percent={job.match?.percent} matched={job.match?.matched} missing={job.match?.missing} />
           {(job.location || state.company.city) && <span>{[job.location, [state.company.area, state.company.city, state.company.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</span>}
           {job.jobUrl && <a href={job.jobUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Job post<ExternalLink className="size-3" /></a>}
+          <SourceTag source={job.source} className="text-[12.5px]" />
         </span>
       )}
     >

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { X, Loader2, ChevronDown, Check } from 'lucide-react';
+import { X, Loader2, ChevronDown, Check, Globe } from 'lucide-react';
 import { STATUS_STYLE, STATUSES, STATUS_DOT } from '../lib/constants.js';
 
 export const cx = (...c) => c.filter(Boolean).join(' ');
@@ -253,4 +253,22 @@ export function EngineNote({ fitEngine, keywordSource, className }) {
   const parts = [fit, kw].filter(Boolean);
   if (!parts.length) return null;
   return <span className={cx('text-[12px] text-mut', className)}>{parts.join(' · ')}</span>;
+}
+
+/** Where a job came from: "LinkedIn", "Company careers page", an ATS board..., with how it was added on hover. */
+export function SourceTag({ source, url, className, long = false }) {
+  if (!source) return null;
+  const tone = { board: 'text-sky-700 dark:text-sky-300', ats: 'text-violet-700 dark:text-violet-300', company: 'text-emerald-700 dark:text-emerald-300' }[source.kind] || 'text-mut';
+  const title = [source.host, source.methodLabel].filter(Boolean).join(' · ');
+  const body = (
+    <>
+      <Globe className="size-3 shrink-0" />
+      <span className="truncate">{source.label}</span>
+      {long && source.methodLabel && <span className="text-mut">· {source.methodLabel}</span>}
+    </>
+  );
+  const cls = cx('inline-flex max-w-full items-center gap-1', tone, className);
+  return url && long
+    ? <a href={url} target="_blank" rel="noreferrer" title={title} className={cx(cls, 'hover:underline')}>{body}</a>
+    : <span title={title} className={cls}>{body}</span>;
 }

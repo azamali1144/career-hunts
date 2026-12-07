@@ -3,7 +3,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { Download, Wand2, ExternalLink, Clock, FileText, Mail, Send, Sparkles, ArrowRightLeft, CalendarClock, ScrollText } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { Drawer, Button, StatusSelect, EmailPill, ResumeTag, FitTag, MatchMeter, EngineNote, Field, inputCls, textareaCls, ErrorNote, cx } from './ui.jsx';
+import { Drawer, Button, StatusSelect, EmailPill, ResumeTag, FitTag, MatchMeter, EngineNote, SourceTag, Field, inputCls, textareaCls, ErrorNote, cx } from './ui.jsx';
 import { fmtDateTime, isOverdue } from '../lib/format.js';
 import { useToast } from '../lib/useToast.jsx';
 
@@ -51,6 +51,8 @@ export function JobDetail({ jobId, onClose, onApply, onChanged }) {
             </Field>
             {overdue && <span className="pb-2 text-[13px] font-medium text-orange-600">Follow-up overdue</span>}
           </section>
+
+          <p className="flex flex-wrap items-center gap-x-2 text-[13px]"><span className="text-mut">Source:</span><SourceTag source={job.source} url={job.jobUrl} long /><span className="text-mut">· ingested {new Date(job.ingestedAt).toLocaleDateString()}</span></p>
 
           {job.fitReasoning && <p className="rounded-lg border border-line bg-card p-3 text-[13.5px]"><span className="text-mut">Why it matched: </span>{job.fitReasoning}<EngineNote className="mt-1 block" fitEngine={job.fitEngine} keywordSource={job.keywordSource} /></p>}
 

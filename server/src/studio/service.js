@@ -1,5 +1,5 @@
 import { and, eq, desc } from 'drizzle-orm';
-import { db, one, nowIso } from '../db/client.js';
+import { db, one, q1, nowIso } from '../db/client.js';
 import { applications, companies, jobs, documents, tailoringRuns } from '../db/schema.js';
 import { config } from '../config.js';
 import { getResume } from '../services/resumes.js';
@@ -15,6 +15,7 @@ import { httpError } from '../routes/util.js';
 import { getProfile } from '../services/profile.js';
 import { blockAppliedJob } from '../services/cleanup.js';
 import { matchFor } from '../services/match.js';
+import { jobSource } from '../services/jobSource.js';
 import { ensureKeywords, keywordsHash } from '../services/jdKeywords.js';
 import { aiEnabled, modelFor, MODEL_LABEL } from '../services/ai.js';
 
@@ -254,7 +255,17 @@ export async function studioState(jobId) {
     } catch { /* base resume missing: show the saved scores */ }
   }
   return {
-    job: { ...job, company: undefined, match },
+    job: {
+      ...job,
+      company: undefined,
+      match,
+      source: jobSource({
+        ...job,
+        website: job.company.website,
+        careersUrl: job.company.careersUrl,
+        ingestedVia: (await q1(`SELECT message FROM activity WHERE job_id = $1 AND type = 'ingested' ORDER BY id LIMIT 1`, [job.id]))?.message,
+      }),
+    },
     company: job.company,
     application: { ...app, tailoredResumeJson: undefined },
     tailored,

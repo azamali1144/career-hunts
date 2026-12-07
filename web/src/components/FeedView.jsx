@@ -159,6 +159,8 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
       )}
       <ErrorNote error={error} />
       <JobTable
+        sort={sort}
+        setSort={setSort}
         groupOf={canGroup && grouped ? (j) => groupKey(loc, j) : null}
         emptyText={kpis && !kpis.total && Object.keys(where).length ? `No matching roles in ${locLabel(loc)} yet. Press Sync Now to read the careers pages there.` : null}
         onDelete={remove}

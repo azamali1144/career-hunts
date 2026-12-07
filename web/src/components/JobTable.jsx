@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { ExternalLink, Wand2, AlertCircle, Trash2, MapPin } from 'lucide-react';
+import { ExternalLink, Wand2, AlertCircle, Trash2, MapPin, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 
 
 /** Row colour: deleting (red), else a status tint once you've moved past Pending, else new (warm) or plain once opened. */
@@ -27,7 +27,7 @@ export function groupRows(rows, groupOf) {
     .sort((a, b) => LAST.test(a.key) - LAST.test(b.key) || b.rows.length - a.rows.length || a.key.localeCompare(b.key));
 }
 
-export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, loading, groupOf, emptyText }) {
+export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, loading, groupOf, emptyText, sort, setSort }) {
   const [confirmId, setConfirmId] = useState(null);
   const groups = useMemo(() => groupRows(jobs, groupOf), [jobs, groupOf]);
   const allOn = jobs.length > 0 && jobs.every((j) => selected.has(j.id));
@@ -44,7 +44,19 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
             <th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all rows" className="size-4 accent-[#ff4f00]" /></th>
             <th className="px-3 py-2.5 font-medium">Role</th>
             <th className="px-3 py-2.5 font-medium">Resume</th>
-            <th className="px-3 py-2.5 font-medium">Fit · Match</th>
+            <th className="px-3 py-2.5 font-medium" aria-sort={sort === 'match' ? 'descending' : sort === 'match_asc' ? 'ascending' : 'none'}>
+              {setSort ? (
+                <button
+                  type="button"
+                  onClick={() => setSort(sort === 'match' ? 'match_asc' : 'match')}
+                  className={cx('inline-flex items-center gap-1 rounded px-1 -mx-1 hover:bg-sunk hover:text-ink', (sort === 'match' || sort === 'match_asc') && 'text-ink')}
+                  title={sort === 'match' ? 'Sorted by match, high to low. Click for low to high.' : 'Sort by match %'}
+                >
+                  Fit · Match
+                  {sort === 'match' ? <ArrowDown className="size-3.5 text-acc" aria-hidden /> : sort === 'match_asc' ? <ArrowUp className="size-3.5 text-acc" aria-hidden /> : <ArrowUpDown className="size-3.5 opacity-60" aria-hidden />}
+                </button>
+              ) : 'Fit · Match'}
+            </th>
             <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Stack</th>
             <th className="hidden px-3 py-2.5 font-medium md:table-cell">Location</th>
             <th className="px-3 py-2.5 font-medium">Status</th>

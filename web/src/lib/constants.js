@@ -24,7 +24,8 @@ export const WORK_MODES = [
 ];
 export const SORTS = [
   { value: 'newest', label: 'Newest ingested' },
-  { value: 'match', label: 'Best match %' },
+  { value: 'match', label: 'Match % (high → low)' },
+  { value: 'match_asc', label: 'Match % (low → high)' },
   { value: 'fit', label: 'Best fit (Strong → Partial)' },
   { value: 'company', label: 'Company (A–Z)' },
   { value: 'status', label: 'Application status' },

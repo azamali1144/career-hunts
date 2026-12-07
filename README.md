@@ -38,8 +38,8 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 **Job Feed**
 - KPI bar (Total matching roles, New today, Pending review, Applied, Emails sent, Interviews). Clicking a card filters the table.
 - Filters: resume (AI/ML, Senior SDE, Both), fit (Strong/Good/Partial), application status, email status, work mode (Islamabad on-site, Hybrid, Remote), free-text search.
-- Sorts: Newest ingested (default: `ingested_at DESC, fit`), Best match %, Best fit, Company A–Z, Application status.
-- **Match %** next to Fit (and in the Apply and details drawers, with the matched and missing skills): the share of the job's skills that the matched resume already has. Sort by *Best match %*.
+- Sorts: Newest ingested (default: `ingested_at DESC, fit`), Match % (high → low or low → high), Best fit, Company A–Z, Application status.
+- **Match %** next to Fit (and in the Apply and details drawers, with the matched and missing skills): the share of the job's skills that the matched resume already has. Click the **Fit · Match** column header to sort by match % high → low, click again for low → high (same as the Sort menu). Jobs without a match % go last.
 - Row colours: new rows get a warm tint, a 3px `#ff4f00` left edge and a `NEW` pill; opened rows turn plain; once the status moves past Pending the row takes that status's colour (blue Applied, amber Interviewing, violet Technical Test, green Offer, grey Rejected/Ghosted); a row waiting for delete confirmation turns light red.
 - **Rows never move** when you open a job, change its status, toggle the email pill or confirm a delete: the row is updated where it is and only the KPI cards refresh. The list re-orders only when you change a filter, the sort or the location, or reload.
 - Location column: the posting's location and work mode, plus the company's area, city and country.
@@ -471,7 +471,7 @@ All endpoints are under `/api` and return JSON.
 | Method & path | Description |
 |---|---|
 | `GET /health` | `{ ok, ai, smtp }` |
-| `GET /jobs` | Feed. Query: `resume`, `fit`, `status`, `email=sent\|not_sent`, `workMode`, `new`, `newToday`, `applied`, `interviews`, `overdue`, `q`, `companyId`, `ids`, `includeInactive`, `country`, `city`, `area` (`__none` = not set), `sort=newest\|fit\|company\|status\|followup\|location` (lists are comma-separated) |
+| `GET /jobs` | Feed. Query: `resume`, `fit`, `status`, `email=sent\|not_sent`, `workMode`, `new`, `newToday`, `applied`, `interviews`, `overdue`, `q`, `companyId`, `ids`, `includeInactive`, `country`, `city`, `area` (`__none` = not set), `sort=newest\|match\|match_asc\|fit\|company\|status\|followup\|location` (lists are comma-separated) |
 | `GET /jobs/kpis` | KPI counts. Query: `country`, `city`, `area` |
 | `GET /locations` | Country › city › area tree with `companies`, `withCareers`, `unsynced`, `jobs`, `newJobs` at every level |
 | `GET /jobs/export.csv` | CSV of the same query |

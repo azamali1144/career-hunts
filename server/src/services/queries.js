@@ -70,8 +70,17 @@ export async function queryJobs(query = {}) {
   }
   const rows = await q(`${BASE} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${SORTS[query.sort] || SORTS.newest}, j.id DESC`, params);
   const out = rows.map(withMatch);
-  // Best match first; jobs without a recognisable stack last. Ties keep the SQL order.
-  if (query.sort === 'match') return out.map((r, i) => ({ r, i })).sort((a, b) => (b.r.matchPercent ?? -1) - (a.r.matchPercent ?? -1) || a.i - b.i).map((x) => x.r);
+  // match: best first; match_asc: lowest first. Jobs without a recognisable stack go last either way.
+  // Ties keep the SQL order (newest first).
+  if (query.sort === 'match' || query.sort === 'match_asc') {
+    const dir = query.sort === 'match' ? -1 : 1;
+    return out.map((r, i) => ({ r, i })).sort((a, b) => {
+      const x = a.r.matchPercent;
+      const y = b.r.matchPercent;
+      if ((x == null) !== (y == null)) return x == null ? 1 : -1;
+      return (x == null ? 0 : dir * (x - y)) || a.i - b.i;
+    }).map((x) => x.r);
+  }
   return out;
 }
 

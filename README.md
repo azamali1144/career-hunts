@@ -115,9 +115,27 @@ Accept only skills you really have.
 | `resumes` | the two base resume PDFs (`bytea`) with their extracted text and line layout |
 | `settings` | cron expression, schedule on/off, seed time |
 
-**AI is optional.** With `ANTHROPIC_API_KEY` set, fit scoring, resume tailoring, cover letters and emails use Claude
-(`claude-opus-5-5` by default) with structured JSON output. Without a key, everything runs on the built-in keyword
-engine. If a Claude call fails, the app falls back to the local engine for that request.
+**AI is optional.** Without `ANTHROPIC_API_KEY` everything runs on the built-in keyword engine. With it, Claude does
+the AI work, each task on the model that suits it (structured JSON output everywhere); if a Claude call fails, the
+keyword engine takes over for that request.
+
+| Task | Model (default) | When |
+|---|---|---|
+| ATS keywords from the job description | Haiku 5.5 (`ANTHROPIC_MODEL_FAST`) | once per job with a description: on ingest, `jobs:enrich`, first open in the Apply drawer, `jobs:rescore`. Saved in `jobs.ai_keywords`; every term is checked to really appear in the posting. Match %, the ATS score, the add/reject keyword buttons and the resume choice use them (plus any dictionary skill Claude missed). |
+| Reading careers pages / job pages | Haiku 5.5 | only when the built-in parsers find nothing. Links and titles must be on the page; a description must be copied from the page (80%+ of its lines found word for word). |
+| Screening, fit and resume | Sonnet 5.5 (`ANTHROPIC_MODEL_MID`) | on ingest and `jobs:rescore`. Resumes are prompt-cached. For a job with a description the resume is still the one with more of its keywords (Claude judges the fit for that resume). |
+| Outreach email | Sonnet 5.5 | Apply drawer |
+| Resume tailoring, cover letter | Opus 5.5 (`ANTHROPIC_MODEL`) | Apply drawer. Output is checked: nothing that isn't on the resume or in your accepted keywords. |
+
+Every call is logged in the `ai_usage` table (task, model, tokens, estimated cost; batch calls at half price), and
+**Settings → Integrations** shows today's and this month's spend per task. Each job shows who judged its fit and where
+its keywords came from. Rough cost: about $0.01 per ingested job and $0.13 per job you apply to (tailoring + letter + email).
+
+`npm run jobs:rescore -- --claude` re-checks existing jobs through the Message Batches API (half price): keywords for
+every job with a description, then fit and resume for every active job. Add `--dry` for the request count and a cost
+estimate, `--ids 1,2` for some jobs, `--keywords-only` / `--fit-only`, `--all` to re-read current keywords. It waits for
+the batch (usually under an hour) and writes `data/rescore-report.json`; jobs Claude thinks don't fit are listed there,
+never deleted. If you stop it, collect the batch later with `--phase keywords|fit --batch-id <id>`.
 
 ---
 
@@ -225,7 +243,7 @@ Open <http://localhost:4000>.
 Edit `.env`:
 
 ```ini
-ANTHROPIC_API_KEY=sk-ant-...        # Claude for fit scoring, tailoring, letters, emails
+ANTHROPIC_API_KEY=sk-ant-...        # Claude for keywords, screening, page reading, tailoring, letters, emails
 APPLICANT_NAME=Muhammad Azam        # name used in signatures and file names
 
 SMTP_HOST=smtp.gmail.com            # Gmail: needs an App Password, not your normal password
@@ -256,7 +274,9 @@ Restart the server after changing `.env`.
 | `SCRAPE_TIMEOUT_MS` | `20000` | Per-request timeout |
 | `SCRAPE_HEADLESS` | `false` | Use Playwright Chromium for JS-rendered portals |
 | `ANTHROPIC_API_KEY` | empty | Enables Claude. Empty = local engine |
-| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model id |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model for resume tailoring and cover letters |
+| `ANTHROPIC_MODEL_MID` | `claude-sonnet-5-5` | Model for screening/fit and outreach emails |
+| `ANTHROPIC_MODEL_FAST` | `claude-haiku-5-5` | Model for ATS keywords and reading careers/job pages |
 | `APPLICANT_NAME` / `_EMAIL` / `_PHONE` / `_LINKEDIN` | empty | Overrides for generated documents (otherwise taken from the resume header) |
 | `APPLICANT_ADDRESS` / `APPLICANT_POSITION` / `APPLICANT_COMPANY` | empty | Defaults for the cover letter header address, current position and current employer; Settings → Cover letter details overrides them |
 | `SMTP_HOST` / `_PORT` / `_SECURE` / `_USER` / `_PASS` / `_FROM` | empty | Direct email sending |
@@ -370,6 +390,7 @@ Run from the repository root.
 | `npm run scrape` | One sync from the terminal with a live log |
 | `npm run scrape -- 27 84` | Sync only company ids 27 and 84 |
 | `npm run jobs:enrich [-- --rescore]` | Fill empty job descriptions from each posting URL |
+| `npm run jobs:rescore -- --claude [--dry]` | Re-check existing jobs with Claude via the Batch API (keywords, then fit and resume) |
 | `npm run jobs:rematch [-- --dry]` | Re-pick the best resume for every job with a description (`--dry` lists the changes only; the server also does this on start) |
 | `npm run jobs:recheck` | Remove roles that don't fit your resumes (`-- --dry` to only list them) |
 | `npm test` | Server unit tests (`node --test`); set `TEST_DATABASE_URL` to an empty test database to also run the PostgreSQL tests |

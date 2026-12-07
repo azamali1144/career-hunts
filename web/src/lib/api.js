@@ -64,6 +64,7 @@ export const api = {
   schedule: (body) => request('PUT', '/api/scrape/schedule', body),
 
   settings: () => request('GET', '/api/settings'),
+  aiUsage: () => request('GET', '/api/settings/ai-usage'),
   saveProfile: (body) => request('PUT', '/api/settings/profile', body),
   uploadResume: (kind, file) => {
     const fd = new FormData();

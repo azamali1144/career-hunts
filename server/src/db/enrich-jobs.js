@@ -63,6 +63,9 @@ async function save(job, text, { dry, doRescore, report }) {
     const { rematchResumes } = await import('../services/fit.js');
     rescore.ready ||= loadResumeTexts();
     await rescore.ready;
+    // With Claude on, read the ATS keywords from the new description first (Haiku).
+    const { ensureKeywords } = await import('../services/jdKeywords.js');
+    await ensureKeywords({ ...job, jobDescriptionRaw: text });
     const r = await rematchResumes({ ids: [job.id] });
     for (const c of r.changed) report.rescored.push({ id: c.id, title: c.title, from: c.from, to: c.to });
     return;
@@ -76,8 +79,8 @@ async function save(job, text, { dry, doRescore, report }) {
   if (fit.matchedResume !== job.matchedResume || fit.fitScore !== job.fitScore) {
     report.rescored.push({ id: job.id, title: job.title, from: `${job.matchedResume}/${job.fitScore}`, to: `${fit.matchedResume}/${fit.fitScore}` });
   }
-  await q('UPDATE jobs SET matched_resume = $1, fit_score = $2, fit_reasoning = $3, updated_at = $4 WHERE id = $5',
-    [fit.matchedResume, fit.fitScore, fit.fitReasoning, nowIso(), job.id]);
+  await q('UPDATE jobs SET matched_resume = $1, fit_score = $2, fit_reasoning = $3, fit_engine = $4, updated_at = $5 WHERE id = $6',
+    [fit.matchedResume, fit.fitScore, fit.fitReasoning, fit.fitEngine || 'local', nowIso(), job.id]);
 }
 
 export async function enrichJobs({ all = false, ids, source, concurrency = 8, dry = false, doRescore = false, log = console.log } = {}) {

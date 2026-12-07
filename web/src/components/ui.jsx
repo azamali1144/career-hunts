@@ -241,3 +241,16 @@ export function Tabs({ tabs, value, onChange }) {
     </div>
   );
 }
+
+const MODEL_NAMES = { 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };
+
+/** Small note on who did the work: Claude (with model) or the local keyword engine. */
+export function EngineNote({ fitEngine, keywordSource, className }) {
+  const fit = fitEngine?.startsWith('claude')
+    ? `Fit judged by Claude ${MODEL_NAMES[fitEngine.split(':')[1]] || ''}`.trim()
+    : fitEngine === 'local' ? 'Fit judged by the keyword engine' : null;
+  const kw = keywordSource === 'claude' ? 'keywords read by Claude Haiku 5.5' : keywordSource === 'dictionary' ? 'keywords from the built-in skill list' : null;
+  const parts = [fit, kw].filter(Boolean);
+  if (!parts.length) return null;
+  return <span className={cx('text-[12px] text-mut', className)}>{parts.join(' · ')}</span>;
+}

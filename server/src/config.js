@@ -37,6 +37,12 @@ export const config = {
   ai: {
     apiKey: process.env.ANTHROPIC_API_KEY || '',
     model: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5',
+    // Per-task models: write = tailoring + cover letters, mid = fit + emails, fast = keywords + page reading.
+    models: {
+      write: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5',
+      mid: process.env.ANTHROPIC_MODEL_MID || 'claude-sonnet-5-5',
+      fast: process.env.ANTHROPIC_MODEL_FAST || 'claude-haiku-5-5',
+    },
   },
   applicant: {
     name: process.env.APPLICANT_NAME || '',

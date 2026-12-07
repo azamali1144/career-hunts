@@ -1,6 +1,8 @@
 import * as cheerio from 'cheerio';
 import { httpFetch, renderWithBrowser, sleep } from '../scraper/fetcher.js';
 import { htmlToText, extractJsonLd } from '../scraper/adapters/generic.js';
+import { aiEnabled } from './ai.js';
+import { extractDescriptionClaude } from './pageExtract.js';
 
 /**
  * Read the full description of one job posting from its URL.
@@ -323,6 +325,15 @@ async function site(job, ctx) {
         const one = (r.text.match(/apply/gi) || []).length <= 3;
         if (good(main) && one && titleScore(job.title, main.slice(0, 400)) >= 0.5) hit = { text: main, how: 'rendered page' };
       }
+    }
+  }
+  // Last try: Claude (Haiku) looks for this role on the page and copies its description.
+  if (!hit && aiEnabled()) {
+    try {
+      const text = await extractDescriptionClaude(res.text, pages[0].url, job.title);
+      if (text) hit = { text, how: 'read by Claude' };
+    } catch (err) {
+      ctx.log?.(`[claude] #${job.id ?? ''} could not read the page: ${err.message}`);
     }
   }
   if (!hit) return { status: 'not-found', url: job.jobUrl, note: 'could not find this role on the page (listing removed or page lists other roles)' };

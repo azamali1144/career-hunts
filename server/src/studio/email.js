@@ -54,6 +54,8 @@ const EMAIL_SCHEMA = {
 
 export async function emailClaude(resume, job, applicantName) {
   const out = await claudeJson({
+    task: 'email',
+    jobId: job.id,
     system: [{
       type: 'text',
       text: `Write a short job application email.
@@ -69,7 +71,6 @@ Rules:
     user: `<job>\nCompany: ${job.companyName}\nTitle: ${job.title}\n${jobText(job).slice(0, 6000)}\n</job>\n<resume>\n${resumeToText(resume)}\n</resume>\nName: ${applicantName || titleCase(resume.name)}`,
     schema: EMAIL_SCHEMA,
     maxTokens: 3000,
-    effort: 'low',
   });
   const problems = lintEmail(out.body);
   if (problems.length) throw new Error(`email failed tone check: ${problems.join('; ')}`);

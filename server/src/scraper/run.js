@@ -109,6 +109,9 @@ async function scrapeCompany(company) {
       matchedResume: fit.matchedResume,
       fitScore: fit.fitScore,
       fitReasoning: fit.fitReasoning,
+      fitEngine: fit.fitEngine,
+      aiKeywords: fit.aiKeywords,
+      aiKeywordsHash: fit.aiKeywordsHash,
     }, { markNew: true, source: `scraper (${result.ats})`, existing: null });
     if (!job) continue;
     seenIds.push(job.id);

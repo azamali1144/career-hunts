@@ -1,4 +1,5 @@
-import { extractSkills, literalSpelling } from '../services/keywords.js';
+import { extractSkills } from '../services/keywords.js';
+import { jobKeywords, hasTerm } from '../services/jdKeywords.js';
 import { claudeJson, withFallback } from '../services/ai.js';
 import { sentences, joinList } from './text.js';
 
@@ -31,25 +32,23 @@ export function resumeToText(r) {
 export const jobText = (job) => [job.title, job.techStack, job.jobDescriptionRaw].filter(Boolean).join('\n');
 
 /**
- * ATS keyword score: share of the JD's skill keywords (in the JD's own spelling) that appear
- * literally in the resume text.
+ * ATS keyword score: share of the job's ATS keywords (Claude's list when the job has one, else
+ * the skill dictionary), in the posting's own spelling, that appear literally in the resume text.
+ * synonymOnly = the resume has the skill under another spelling.
  */
 export function atsScore(resumeText, job) {
-  const jd = jobText(job);
-  const keywords = extractSkills(jd).map((k) => ({ skill: k, term: literalSpelling(k, jd) || k }));
-  const lower = resumeText.toLowerCase();
+  const { keywords, source } = jobKeywords(job);
   const resumeSkills = new Set(extractSkills(resumeText));
   const matched = [];
   const missing = [];
   const synonymOnly = [];
   for (const k of keywords) {
-    const literal = new RegExp(`(?<![A-Za-z0-9])${k.term.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`).test(lower);
-    if (literal) matched.push(k.term);
-    else if (resumeSkills.has(k.skill)) synonymOnly.push(k.term);
+    if (hasTerm(resumeText, k.term)) matched.push(k.term);
+    else if (k.skill && resumeSkills.has(k.skill)) synonymOnly.push(k.term);
     else missing.push(k.term);
   }
   const total = keywords.length || 1;
-  return { score: Math.round((matched.length / total) * 100), total: keywords.length, matched, missing, synonymOnly };
+  return { score: Math.round((matched.length / total) * 100), total: keywords.length, matched, missing, synonymOnly, source };
 }
 
 const relevance = (text, jdSkills) => {
@@ -89,8 +88,8 @@ export function tailorLocal(base, job, { accepted = [] } = {}) {
   const jdSkills = extractSkills(jd);
   const resumeText = resumeToText(base);
   const have = new Set(extractSkills(resumeText));
-  const matchedSkills = jdSkills.filter((s) => have.has(s));
-  const jdTerms = uniqCi([...matchedSkills.map((s) => literalSpelling(s, jd) || s), ...accepted]);
+  // Keywords the resume has (any spelling), written the way the posting spells them.
+  const jdTerms = uniqCi([...jobKeywords(job).keywords.filter((k) => k.skill && have.has(k.skill)).map((k) => k.term), ...accepted]);
 
   for (const s of r.sections) {
     if (s.type === 'paragraph' && /summary|profile|objective|about/i.test(s.title) && s.paragraphs.length) {
@@ -150,6 +149,8 @@ export async function tailorClaude(base, job, { accepted = [] } = {}) {
   });
   const summarySection = base.sections.find((s) => s.type === 'paragraph' && /summary|profile|objective|about/i.test(s.title));
   const out = await claudeJson({
+    task: 'tailor',
+    jobId: job.id,
     system: [{
       type: 'text',
       text: `You tailor a resume to a job for ATS screening. Hard rules:
@@ -162,7 +163,6 @@ export async function tailorClaude(base, job, { accepted = [] } = {}) {
     user: `<job>\nCompany: ${job.companyName || ''}\nTitle: ${job.title}\n${jobText(job).slice(0, 10000)}\n</job>\n<resume>\n${resumeText}\n</resume>\n<confirmed_skills>\n${accepted.join(', ')}\n</confirmed_skills>\n<bullet_blocks>\n${JSON.stringify(blocks)}\n</bullet_blocks>`,
     schema: TAILOR_SCHEMA,
     maxTokens: 8000,
-    effort: 'medium',
   });
 
   const notes = [];

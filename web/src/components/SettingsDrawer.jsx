@@ -12,6 +12,59 @@ const PRESETS = [
   { label: 'Weekdays at 9:00', cron: '0 9 * * 1-5' },
 ];
 
+const TASK_LABEL = {
+  keywords: 'ATS keywords from descriptions',
+  'extract-postings': 'Reading careers pages',
+  'extract-description': 'Reading job pages',
+  fit: 'Screening, fit and resume choice',
+  email: 'Outreach emails',
+  tailor: 'Resume tailoring',
+  'cover-letter': 'Cover letters',
+};
+const usd = (n) => (n == null ? '–' : n < 0.01 && n > 0 ? '<$0.01' : `$${n.toFixed(2)}`);
+
+/** Claude status, which model does each task, and what it has cost (from the ai_usage table). */
+function ClaudePanel({ ai, open }) {
+  const [u, setU] = useState(null);
+  useEffect(() => { if (open) api.aiUsage().then(setU).catch(() => setU(null)); }, [open]);
+  return (
+    <div className="space-y-3 rounded-lg border border-line bg-card p-3">
+      <div>
+        <b>Claude AI:</b> {ai.enabled ? 'on' : 'off, using the local keyword engine'}
+        <div className="text-[12.5px] text-mut">{ai.enabled ? 'The keyword engine takes over whenever a Claude call fails.' : 'Set ANTHROPIC_API_KEY in .env to use Claude for keywords, screening, page reading, tailoring, letters and emails.'}</div>
+      </div>
+      {ai.enabled && (
+        <ul className="grid gap-1 text-[13px] sm:grid-cols-2">
+          {ai.tasks.map((t) => <li key={t.task} className="flex justify-between gap-2 rounded bg-sunk px-2 py-1"><span>{TASK_LABEL[t.task] || t.task}</span><span className="text-mut">{t.label}</span></li>)}
+        </ul>
+      )}
+      {u && (
+        <div className="text-[13px]">
+          <div className="flex flex-wrap gap-x-6 gap-y-1">
+            <span>Today: <b>{usd(u.today.usd)}</b> <span className="text-mut">({u.today.calls} calls)</span></span>
+            <span>This month: <b>{usd(u.month.usd)}</b> <span className="text-mut">({u.month.calls} calls{u.month.failed ? `, ${u.month.failed} failed` : ''})</span></span>
+          </div>
+          {u.byTask.length > 0 && (
+            <table className="mt-2 w-full text-left">
+              <thead className="text-mut"><tr><th className="font-normal">This month</th><th className="font-normal">Model</th><th className="text-right font-normal">Calls</th><th className="text-right font-normal">Cost</th></tr></thead>
+              <tbody>
+                {u.byTask.map((r) => (
+                  <tr key={`${r.task}-${r.model}`} className="border-t border-line">
+                    <td className="py-1">{TASK_LABEL[r.task] || r.task}</td><td className="text-mut">{r.label}</td>
+                    <td className="text-right tabular-nums">{r.calls}{r.batched ? <span className="text-mut"> ({r.batched} batch)</span> : null}</td>
+                    <td className="text-right tabular-nums">{usd(r.usd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="mt-1 text-[12px] text-mut">Costs are estimates from token counts and list prices; batch runs are billed at half price.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SettingsDrawer({ open, onClose }) {
   const [s, setS] = useState(null);
   const [cron, setCron] = useState('');
@@ -98,10 +151,7 @@ export function SettingsDrawer({ open, onClose }) {
 
           <section className="space-y-2 text-sm">
             <h3 className="font-medium">Integrations</h3>
-            <div className="rounded-lg border border-line bg-card p-3">
-              <b>Claude AI:</b> {s.ai.enabled ? `on (${s.ai.model})` : 'off, using the local keyword engine'}
-              <div className="text-[12.5px] text-mut">Set ANTHROPIC_API_KEY in .env to use Claude for fit scoring, tailoring and letters.</div>
-            </div>
+            <ClaudePanel ai={s.ai} open={open} />
             <div className="rounded-lg border border-line bg-card p-3">
               <b>Email sending:</b> {s.smtp.enabled ? `SMTP as ${s.smtp.from}` : 'off, use the mail app button'}
               <div className="text-[12.5px] text-mut">Set SMTP_* in .env (Gmail needs an App Password).</div>

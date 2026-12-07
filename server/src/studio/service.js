@@ -15,13 +15,17 @@ import { httpError } from '../routes/util.js';
 import { getProfile } from '../services/profile.js';
 import { blockAppliedJob } from '../services/cleanup.js';
 import { matchFor } from '../services/match.js';
+import { ensureKeywords } from '../services/jdKeywords.js';
+import { aiEnabled, modelFor, MODEL_LABEL } from '../services/ai.js';
 
 const AI_TITLE = /\b(ai|ml|machine learning|llm|genai|generative|nlp|data scien|deep learning|agentic|prompt)\b/i;
 
 export async function getJob(jobId) {
   const row = await one(db.select({ job: jobs, company: companies }).from(jobs).innerJoin(companies, eq(jobs.companyId, companies.id)).where(eq(jobs.id, jobId)));
   if (!row) throw httpError(404, 'Job not found');
-  return { ...row.job, companyName: shortCompany(row.company.name), company: row.company };
+  const job = { ...row.job, companyName: shortCompany(row.company.name), company: row.company };
+  // With Claude on, a job with a description gets its ATS keywords read once (Haiku) on first open.
+  return { ...job, ...(await ensureKeywords(job)) };
 }
 
 export async function ensureApplication(jobId) {
@@ -246,5 +250,6 @@ export async function studioState(jobId) {
     defaultKind: app.baseResume || match.resume || defaultResumeKind(job),
     recipient: recipientFor(job),
     resumes: { AI: Boolean(await getResume('AI')), SDE: Boolean(await getResume('SDE')) },
+    ai: aiEnabled() ? { tailor: MODEL_LABEL[modelFor('tailor')] || modelFor('tailor'), letter: MODEL_LABEL[modelFor('cover-letter')] || modelFor('cover-letter'), email: MODEL_LABEL[modelFor('email')] || modelFor('email') } : null,
   };
 }

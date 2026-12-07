@@ -1,6 +1,8 @@
 import * as cheerio from 'cheerio';
 import { httpFetch, renderWithBrowser } from '../fetcher.js';
 import { extractGeneric, extractJsonLd, htmlToText } from './generic.js';
+import { aiEnabled } from '../../services/ai.js';
+import { extractPostingsClaude } from '../../services/pageExtract.js';
 
 /** Throw on a failed request so an outage is never mistaken for "no open roles". */
 function must(res, what) {
@@ -173,6 +175,15 @@ export async function collectPostings(careersUrl) {
   if (!postings.length && rendered.match(page.url, page.text)) {
     postings = await rendered.list(page.url);
     ats = 'rendered';
+  }
+  // Nothing the parsers recognise: let Claude (Haiku) read the page, when it is configured.
+  if (!postings.length && page.ok && aiEnabled()) {
+    try {
+      postings = await extractPostingsClaude(page.text, page.url || careersUrl);
+      if (postings.length) ats = 'claude';
+    } catch (err) {
+      console.warn(`[scrape] Claude could not read ${careersUrl}: ${err.message}`);
+    }
   }
   const seen = new Set();
   postings = postings.filter((p) => {

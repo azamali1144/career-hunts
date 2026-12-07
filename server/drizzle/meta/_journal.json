@@ -29,6 +29,13 @@
       "when": 1796648470220,
       "tag": "0003_ats_keywords",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796650354729,
+      "tag": "0004_claude_everywhere",
+      "breakpoints": true
     }
   ]
 }

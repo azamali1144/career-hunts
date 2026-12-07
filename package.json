@@ -29,7 +29,8 @@
     "companies:import": "npm run companies:import --workspace server --",
     "jobs:import": "npm run jobs:import --workspace server --",
     "jobs:enrich": "npm run jobs:enrich --workspace server --",
-    "jobs:rematch": "npm run jobs:rematch --workspace server --"
+    "jobs:rematch": "npm run jobs:rematch --workspace server --",
+    "jobs:rescore": "npm run jobs:rescore --workspace server --"
   },
   "devDependencies": {
     "concurrently": "^9.2.5"

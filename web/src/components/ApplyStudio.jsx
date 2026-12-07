@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FileText, Mail, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
-import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, Field, inputCls, textareaCls, cx } from './ui.jsx';
+import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, EngineNote, Field, inputCls, textareaCls, cx } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
 
 function copy(text, toast, label = 'Copied') {
@@ -111,7 +111,7 @@ function ResumeTab({ jobId, state, reload }) {
     try {
       const r = await api.tailor(jobId, { kind, ...body });
       setResult(r); setHistory(r.history || []); setStamp(Date.now()); reload();
-      toast(`${r.engine === 'claude' ? 'Tailored with Claude' : 'Tailored with the local engine'} · ATS ${r.ats.after.score}%${r.coverLetterStale ? ' · regenerate the cover letter' : ''}`);
+      toast(`${r.engine === 'claude' ? `Tailored with Claude ${state.ai?.tailor || ''}`.trim() : 'Tailored with the local engine'} · ATS ${r.ats.after.score}%${r.coverLetterStale ? ' · regenerate the cover letter' : ''}`);
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
   const applyKeywords = () => run({ accepted, rejected });
@@ -368,7 +368,7 @@ export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
       {state && (
         <>
           <MatchPanel match={job.match} />
-          {job.fitReasoning && <p className="border-b border-line bg-sunk px-5 py-2.5 text-[13px] text-mut">{job.fitReasoning}</p>}
+          {job.fitReasoning && <p className="border-b border-line bg-sunk px-5 py-2.5 text-[13px] text-mut">{job.fitReasoning} <EngineNote fitEngine={job.fitEngine} keywordSource={job.match?.keywordSource} /></p>}
           <Tabs value={tab} onChange={setTab} tabs={[
             { value: 'resume', label: 'ATS Resume', icon: <FileText className="size-4" /> },
             { value: 'cover', label: 'Cover Letter', icon: <ScrollText className="size-4" /> },

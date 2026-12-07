@@ -79,6 +79,8 @@ export async function coverLetterClaude(resume, job, applicantName, profile = {}
   const pos = currentPosition(resume, profile);
   const resumeText = resumeToText(resume);
   const out = await claudeJson({
+    task: 'cover-letter',
+    jobId: job.id,
     system: [{
       type: 'text',
       text: `Write a formal cover letter body (300-380 words) in plain, clear English. The page template already prints the candidate's name, address, phone, email and the recipient block, so do not include those and do not include a date.
@@ -95,7 +97,6 @@ Rules: never invent experience, employers, numbers or skills; only use the resum
     user: `<job>\nCompany: ${job.companyName}\nTitle: ${job.title}\n${jobText(job).slice(0, 8000)}\n</job>\n<resume>\n${resumeText}\n</resume>\nCandidate name: ${name}\nCurrent role: ${pos.role || 'see resume'}\nCurrent employer: ${pos.company || 'see resume'}\nConfirmed skills: ${accepted.join(', ') || 'none'}`,
     schema: CL_SCHEMA,
     maxTokens: 6000,
-    effort: 'medium',
   });
   const allowed = new Set(findBannedWords(resumeText));
   const banned = findBannedWords(out.letter).filter((w) => !allowed.has(w));

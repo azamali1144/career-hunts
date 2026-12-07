@@ -1,8 +1,9 @@
 import { extractSkills, skillDomain } from './keywords.js';
-import { claudeJson, withFallback } from './ai.js';
+import { claudeJson, withFallback, aiEnabled } from './ai.js';
 import { resumeTexts, RESUME_LABEL } from './resumes.js';
 import { screenJob } from './screen.js';
 import { bestByDescription, hasDescription } from './match.js';
+import { ensureKeywords } from './jdKeywords.js';
 
 const TECH_TITLE = /\b(engineer|developer|architect|devops|sre|full[ -]?stack|back[ -]?end|front[ -]?end|programmer|software|data|ai|ml|machine learning|llm|cto|head of engineering|technical lead|tech lead|team lead|platform|cloud|solutions?)\b/i;
 const NON_TECH = /\b(sales|recruit(er|ment)|talent acquisition|hr\b|human resources|marketing|seo|ppc|content writer|accountant|finance|admin(istrative)? (officer|assistant)|receptionist|call cent(er|re)|customer support|bpo|graphic designer|ui\/ux|ux|designer|video editor|business development|bdm|coordinator|office boy|driver)\b/i;
@@ -95,7 +96,8 @@ const FIT_SCHEMA = {
   },
 };
 
-export async function evaluateFitClaude(job, texts = resumeTexts()) {
+/** System prompt (resumes first so they are cached) and user text for the fit judgment. */
+export function fitPrompt(job, texts = resumeTexts()) {
   const system = [
     {
       type: 'text',
@@ -112,35 +114,57 @@ ${texts.SDE || '(not provided)'}
     },
     {
       type: 'text',
-      text: `Decide which resume fits the posting: "AI", "SDE", "Both" (AI role that also needs the SDE stack) or "None" (non-engineering, junior/intern, QA/testing, IT/admin/support, project or product management, or no real overlap).
+      text: `Decide whether the role suits the candidate and which resume fits: "AI", "SDE", "Both" (AI role that also needs the SDE stack) or "None" (non-engineering, junior/intern, QA/testing, IT/admin/support, project or product management, or no real overlap).
 Answer "None" when the role is built on a language or platform that neither resume lists (for example Java, C#/.NET, Ruby on Rails, C/C++, Rust, Kotlin, Swift/iOS, Android, Flutter, Salesforce, SAP, Microsoft Dynamics), even if it is senior.
+When the message names a "Resume to use", judge the fit against that resume (answer it as matched_resume) unless the answer is "None".
 fit_score: "Strong" (senior level and most of the stack is on the resume), "Good" (solid overlap, some gaps), "Partial" (relevant but notable gaps), "None" when matched_resume is "None".
 fit_reasoning: one or two plain sentences, under 45 words: the overlapping skills, then caveats (pay band, location, seniority, stack gaps). Only cite skills that actually appear in the resume.`,
     },
   ];
+  const byDesc = bestByDescription(job, texts);
   const user = `Company: ${job.companyName || ''}
 Title: ${job.title}
 Location: ${job.location || 'n/a'}
 Stack: ${job.techStack || 'n/a'}
-Description:
+${byDesc ? `Resume to use: ${byDesc.kind} (it has more of the posting's keywords)\n` : ''}Description:
 ${(job.jobDescriptionRaw || '').slice(0, 12000) || 'n/a'}`;
-  const out = await claudeJson({ system, user, schema: FIT_SCHEMA, maxTokens: 4000, effort: 'low' });
-  if (out.matched_resume === 'None') return { matchedResume: null, fitScore: null, fitReasoning: out.fit_reasoning };
-  return { matchedResume: out.matched_resume, fitScore: out.fit_score === 'None' ? 'Partial' : out.fit_score, fitReasoning: out.fit_reasoning };
+  return { system, user, schema: FIT_SCHEMA, maxTokens: 4000 };
 }
 
+/**
+ * Turn Claude's answer into the stored fit. A job with a description always keeps the resume
+ * that has more of its keywords (the user's rule), whatever Claude picked.
+ */
+export function resolveFit(job, out, texts = resumeTexts()) {
+  if (out.matched_resume === 'None') return { matchedResume: null, fitScore: null, fitReasoning: out.fit_reasoning };
+  const byDesc = hasDescription(job) ? bestByDescription(job, texts) : null;
+  return {
+    matchedResume: byDesc ? byDesc.kind : out.matched_resume,
+    fitScore: out.fit_score === 'None' ? 'Partial' : out.fit_score,
+    fitReasoning: out.fit_reasoning,
+  };
+}
+
+export async function evaluateFitClaude(job, texts = resumeTexts()) {
+  const out = await claudeJson({ task: 'fit', jobId: job.id, ...fitPrompt(job, texts) });
+  return resolveFit(job, out, texts);
+}
+
+export const fitEngineLabel = (fit) => (fit.engine === 'claude' ? `claude:${fit.model}` : 'local');
+
+/**
+ * Judge a job: screen, then Claude (Sonnet) or the local engine. With Claude on and a description,
+ * the ATS keywords are read first (Haiku) so the resume choice and match % use them; they are
+ * returned as aiKeywords/aiKeywordsHash for the caller to store (saved directly when job.id is set).
+ */
 export async function evaluateFit(job) {
   const texts = resumeTexts();
   const screen = screenJob(job, texts);
-  if (!screen.ok) return { matchedResume: null, fitScore: null, fitReasoning: screen.reason };
-  const fit = await withFallback(() => evaluateFitClaude(job, texts), () => evaluateFitLocal(job, texts), 'fit');
-  // A job with a description always goes to the resume that matches its description best.
-  const byDesc = fit.matchedResume && hasDescription(job) ? bestByDescription(job, texts) : null;
-  if (byDesc && byDesc.kind !== fit.matchedResume) {
-    const local = evaluateFitLocal(job, texts);
-    if (local.matchedResume) return { ...local, engine: fit.engine };
-  }
-  return fit;
+  if (!screen.ok) return { matchedResume: null, fitScore: null, fitReasoning: screen.reason, fitEngine: 'local' };
+  const kw = await ensureKeywords(job, { save: Boolean(job.id) });
+  const withKw = { ...job, ...kw };
+  const fit = await withFallback(() => evaluateFitClaude(withKw, texts), () => evaluateFitLocal(withKw, texts), 'fit');
+  return { ...fit, ...kw, fitEngine: fitEngineLabel(fit) };
 }
 
 /**
@@ -154,6 +178,7 @@ export async function rematchResumes({ dry = false, ids = null, log = () => {} }
   const out = { checked: 0, changed: [] };
   if (!texts.AI && !texts.SDE) return out;
   const rows = await q(`SELECT j.id, j.title, j.location, j.tech_stack AS "techStack", j.job_description_raw AS "jobDescriptionRaw",
+      j.ai_keywords AS "aiKeywords", j.ai_keywords_hash AS "aiKeywordsHash",
       j.matched_resume AS "matchedResume", j.fit_score AS "fitScore", c.name AS "companyName"
     FROM jobs j JOIN companies c ON c.id = j.company_id
     WHERE length(trim(coalesce(j.job_description_raw, ''))) >= 200 AND ($1::int[] IS NULL OR j.id = ANY($1::int[]))`, [ids?.length ? ids : null]);
@@ -161,12 +186,13 @@ export async function rematchResumes({ dry = false, ids = null, log = () => {} }
     out.checked += 1;
     const best = bestByDescription(job, texts);
     if (!best || best.kind === job.matchedResume) continue;
-    const fit = evaluateFitLocal(job, texts);
+    // Claude (when on) re-judges the fit for the new resume; otherwise the local engine.
+    const fit = aiEnabled() && !dry ? await evaluateFit(job) : { ...evaluateFitLocal(job, texts), fitEngine: 'local' };
     if (!fit.matchedResume) continue; // never hide a role here
     out.changed.push({ id: job.id, title: job.title, company: job.companyName, from: `${job.matchedResume || '-'}/${job.fitScore || '-'}`, to: `${fit.matchedResume}/${fit.fitScore}` });
     if (!dry) {
-      await q('UPDATE jobs SET matched_resume = $1, fit_score = $2, fit_reasoning = $3, updated_at = $4 WHERE id = $5',
-        [fit.matchedResume, fit.fitScore, fit.fitReasoning, nowIso(), job.id]);
+      await q('UPDATE jobs SET matched_resume = $1, fit_score = $2, fit_reasoning = $3, fit_engine = $4, updated_at = $5 WHERE id = $6',
+        [fit.matchedResume, fit.fitScore, fit.fitReasoning, fit.fitEngine || 'local', nowIso(), job.id]);
     }
   }
   if (out.changed.length) log(`[match] ${dry ? 'would re-pick' : 're-picked'} the resume for ${out.changed.length} of ${out.checked} job(s) with a description`);

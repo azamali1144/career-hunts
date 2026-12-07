@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { eq, inArray, desc } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
-import { jobs, activity, APP_STATUSES } from '../db/schema.js';
+import { jobs, activity, companies, APP_STATUSES } from '../db/schema.js';
 import { queryJobs, getJobRow, kpis } from '../services/queries.js';
 import { updateApplication } from '../services/applications.js';
 import { toInt, httpError } from './util.js';
@@ -82,10 +82,11 @@ jobsRouter.post('/', async (req, res) => {
   if (!companyId || !title) throw httpError(400, 'companyId and title are required');
   const { upsertJob } = await import('../services/jobs.js');
   const { evaluateFit } = await import('../services/fit.js');
-  const fit = await evaluateFit({ title, location, techStack, jobDescriptionRaw: description });
+  const fit = await evaluateFit({ title, location, techStack, jobDescriptionRaw: description, companyName: (await one(db.select({ name: companies.name }).from(companies).where(eq(companies.id, Number(companyId)))))?.name });
   const { job, created, blocked } = await upsertJob({
     companyId: Number(companyId), title, jobUrl, location, techStack, jobDescriptionRaw: description,
     matchedResume: fit.matchedResume || 'SDE', fitScore: fit.fitScore || 'Partial', fitReasoning: fit.fitReasoning,
+    fitEngine: fit.fitEngine, aiKeywords: fit.aiKeywords, aiKeywordsHash: fit.aiKeywordsHash,
   }, { markNew: true, source: 'manual entry' });
   if (blocked) throw httpError(409, `You ${blocked.reason === 'applied' ? 'already applied to' : 'deleted'} "${blocked.title}" at ${blocked.company}.`);
   await db.update(jobs).set({ updatedAt: nowIso() }).where(eq(jobs.id, job.id));

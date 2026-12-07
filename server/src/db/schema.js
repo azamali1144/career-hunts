@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  pgTable, integer, text, boolean, date, index, uniqueIndex, customType, jsonb,
+  pgTable, integer, text, boolean, date, index, uniqueIndex, customType, jsonb, doublePrecision,
 } from 'drizzle-orm/pg-core';
 
 const bytea = customType({ dataType: () => 'bytea' });
@@ -73,6 +73,11 @@ export const jobs = pgTable('jobs', {
   workMode: text('work_mode', { enum: ['On-site', 'Hybrid', 'Remote'] }),
   jobUrl: text('job_url'),
   jobDescriptionRaw: text('job_description_raw'),
+  /** ATS keywords Claude read from the description ([{ term, required }]), and a hash of the text they came from. */
+  aiKeywords: jsonb('ai_keywords').$type(),
+  aiKeywordsHash: text('ai_keywords_hash'),
+  /** Who judged the fit: 'claude' (with the model id) or 'local'. */
+  fitEngine: text('fit_engine'),
   isNew: boolean('is_new').notNull().default(true),
   isActive: boolean('is_active').notNull().default(true),
   lastSeenAt: ts('last_seen_at'),
@@ -147,6 +152,23 @@ export const tailoringRuns = pgTable('tailoring_runs', {
   missing: jsonb('missing').$type().notNull().default([]),
   createdAt: created('created_at'),
 }, (t) => [index('tailoring_runs_app_idx').on(t.applicationId)]);
+
+/** One row per Claude call (or batch result): tokens and estimated cost in US dollars. */
+export const aiUsage = pgTable('ai_usage', {
+  id: id(),
+  at: created('at'),
+  task: text('task').notNull(), // keywords | fit | extract-postings | extract-description | tailor | cover-letter | email
+  model: text('model').notNull(),
+  jobId: integer('job_id').references(() => jobs.id, { onDelete: 'set null' }),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
+  cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+  costUsd: doublePrecision('cost_usd'),
+  batch: boolean('batch').notNull().default(false),
+  ok: boolean('ok').notNull().default(true),
+  error: text('error'),
+}, (t) => [index('ai_usage_at_idx').on(t.at)]);
 
 export const activity = pgTable('activity', {
   id: id(),

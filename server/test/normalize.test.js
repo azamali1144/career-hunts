@@ -26,3 +26,10 @@ test('normalizeCompanyName drops legal suffixes', () => {
 test('fixMojibake', () => {
   assert.equal(fixMojibake('Sybrid Ã¢â‚¬â€œ AI'), 'Sybrid – AI');
 });
+
+test('normalizeCompanyName keeps Arabic names so they dedupe on re-import', () => {
+  assert.equal(normalizeCompanyName('شركة تقنيات - TAQNIYAT'), 'شركة تقنيات taqniyat');
+  assert.equal(normalizeCompanyName('مؤسسة جسر لتقنية المعلومات'), normalizeCompanyName('مؤسسة جسر لتقنيـة المعلومات'));
+  assert.equal(normalizeCompanyName('إدراك'), normalizeCompanyName('ادراك'));
+  assert.ok(normalizeCompanyName('برمجيات اليمامة').length > 0);
+});

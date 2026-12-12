@@ -33,7 +33,11 @@ export function normalizeCompanyName(name = '') {
     .toLowerCase()
     .replace(/\|.*$/, '')
     .replace(/\((pvt|private)\)|\b(pvt|private|ltd|limited|llc|inc|co|smc|company)\b\.?/g, ' ')
-    .replace(/[^a-z0-9 ]+/g, ' ')
+    // Arabic names (Saudi lists) are kept, without vowel marks or tatweel and with one alef form,
+    // so "شركة تقنيات" has a key and is not added again on the next import.
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[\u0622\u0623\u0625]/g, '\u0627')
+    .replace(/[^a-z0-9\u0621-\u064A ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }

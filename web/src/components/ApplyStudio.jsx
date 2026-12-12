@@ -298,6 +298,17 @@ function EmailTab({ jobId, state, reload, smtp }) {
             : state.recipient.source && to === state.recipient.email && <Pill className="border-emerald-600/30 text-emerald-700 dark:text-emerald-300"><ShieldCheck className="size-3.5" />{state.recipient.source === 'hr_email' ? 'HR email' : 'Verified'}</Pill>)}
         </div>
         {!state.recipient.email && <span className="text-[12.5px] text-mut">No published email for this company. Apply on the job page or add an email in Companies.</span>}
+        {state.emails?.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {state.emails.slice(0, 8).map((e) => (
+              <span key={e.email} className={cx('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[12px]', to === e.email ? 'border-ink bg-sunk' : 'border-line')}>
+                <button type="button" className="hover:underline" onClick={() => { setTo(e.email); api.saveEmail(jobId, { recipientEmail: e.email }); }} title="Send to this address">{e.email}</button>
+                <span className="rounded bg-sunk px-1 text-[10px] font-medium tracking-wide text-mut uppercase">{e.jobId === state.job?.id ? 'job post' : e.kind === 'hr' ? 'HR' : 'general'}</span>
+                {e.sourceUrl && /^https?:/.test(e.sourceUrl) && <a href={e.sourceUrl} target="_blank" rel="noreferrer" className="text-mut hover:text-ink" title={`Found on ${e.sourceUrl}`}>source</a>}
+              </span>
+            ))}
+          </div>
+        )}
       </Field>
       <Field label="Subject"><input className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={persist} /></Field>
       <Field label="Body">

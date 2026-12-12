@@ -36,6 +36,13 @@
       "when": 1796650354729,
       "tag": "0004_claude_everywhere",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797061613721,
+      "tag": "0005_company_emails",
+      "breakpoints": true
     }
   ]
 }

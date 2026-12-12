@@ -32,6 +32,7 @@
     "jobs:enrich": "npm run jobs:enrich --workspace server --",
     "jobs:rematch": "npm run jobs:rematch --workspace server --",
     "jobs:rescore": "npm run jobs:rescore --workspace server --",
+    "emails:harvest": "npm run emails:harvest --workspace server --",
     "jobs:check-links": "npm run jobs:check-links --workspace server --"
   },
   "devDependencies": {

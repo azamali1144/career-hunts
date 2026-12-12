@@ -1,5 +1,5 @@
 import { and, eq, desc } from 'drizzle-orm';
-import { db, one, q1, nowIso } from '../db/client.js';
+import { db, one, q, q1, nowIso } from '../db/client.js';
 import { applications, companies, jobs, documents, tailoringRuns } from '../db/schema.js';
 import { config } from '../config.js';
 import { getResume } from '../services/resumes.js';
@@ -190,12 +190,25 @@ export function recipientFor(job) {
   return { email: null, source: null, verified: false };
 }
 
+/** Every published email known for the job's company: ones from this job's own posting first, HR before general. */
+export async function knownEmails(job) {
+  return q(`SELECT email, kind, source, source_url AS "sourceUrl", job_id AS "jobId" FROM company_emails WHERE company_id = $1
+    ORDER BY (job_id = $2) DESC NULLS LAST, (kind = 'hr') DESC, (source = 'sheet') DESC, id`, [job.companyId ?? job.company.id, job.id]);
+}
+
+/** The job's own posting email (an HR address in its description) wins; then the company's HR, then general email. */
+export async function recipientForJob(job, emails) {
+  const own = (emails || await knownEmails(job)).find((e) => e.jobId === job.id);
+  if (own) return { email: own.email, source: own.kind === 'hr' ? 'hr_email' : 'job_posting', verified: true };
+  return recipientFor(job);
+}
+
 export async function emailForJob(jobId, { kind } = {}) {
   const job = await getJob(jobId);
   const app = await ensureApplication(jobId);
   const { base } = await loadBase(kind || app.baseResume || defaultResumeKind(job));
   const res = await generateEmail(base, job, applicantName(base));
-  const rcpt = recipientFor(job);
+  const rcpt = await recipientForJob(job);
   const updated = await updateApp(app.id, { emailSubject: res.subject, emailBody: res.body, recipientEmail: app.recipientEmail || rcpt.email });
   return { application: updated, recipient: rcpt, problems: res.problems, engine: res.engine, engineError: res.engineError };
 }
@@ -241,6 +254,7 @@ export async function studioState(jobId) {
   const app = await ensureApplication(jobId);
   let tailored = app.tailoredResumeJson ? JSON.parse(app.tailoredResumeJson) : null;
   const match = matchFor(job);
+  const emails = await knownEmails(job);
   // The job's description or keywords changed since this resume was tailored (e.g. jobs:enrich
   // filled the description later): score the saved resume against the job as it is now, and
   // flag it so the drawer asks for a re-tailor.
@@ -273,7 +287,8 @@ export async function studioState(jobId) {
     history: await tailoringHistory(app.id),
     coverLetterStale: coverLetterStale(app),
     defaultKind: app.baseResume || match.resume || defaultResumeKind(job),
-    recipient: recipientFor(job),
+    recipient: await recipientForJob(job, emails),
+    emails,
     resumes: { AI: Boolean(await getResume('AI')), SDE: Boolean(await getResume('SDE')) },
     ai: aiEnabled() ? { tailor: MODEL_LABEL[modelFor('tailor')] || modelFor('tailor'), letter: MODEL_LABEL[modelFor('cover-letter')] || modelFor('cover-letter'), email: MODEL_LABEL[modelFor('email')] || modelFor('email') } : null,
   };

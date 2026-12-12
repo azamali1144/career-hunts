@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { X, Loader2, ChevronDown, Check, Globe, Ban } from 'lucide-react';
+import { X, Loader2, ChevronDown, Check, Globe, Ban, Mail, MailCheck, MailX } from 'lucide-react';
 import { STATUS_STYLE, STATUSES, STATUS_DOT } from '../lib/constants.js';
 
 export const cx = (...c) => c.filter(Boolean).join(' ');
@@ -159,16 +159,33 @@ export function MatchMeter({ percent, matched = [], missing = [], size = 'sm' })
   );
 }
 
-export function EmailPill({ sent, onToggle, at }) {
+/**
+ * Outreach toggle. With no email on file (no HR, company or typed address) there is nobody to
+ * write to, so it shows a muted, disabled "No email" pill instead of "Not Sent".
+ */
+export function EmailPill({ sent, onToggle, at, noEmail = false }) {
+  if (noEmail && !sent) {
+    return (
+      <span
+        role="button"
+        aria-disabled="true"
+        title="No HR or company email on file, so there's nothing to send. Add one in Companies."
+        className="inline-flex h-8 cursor-not-allowed items-center gap-1.5 rounded-full border border-dashed border-line px-2.5 text-[12.5px] font-medium whitespace-nowrap text-mut/70 select-none"
+      >
+        <MailX className="size-3.5" aria-hidden />No email
+      </span>
+    );
+  }
   return (
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); onToggle(!sent); }}
       title={sent && at ? `Sent ${new Date(at).toLocaleString()}` : 'Click to mark as sent'}
       aria-pressed={sent}
-      className={cx('h-8 rounded-full border px-2.5 text-[12.5px] font-medium whitespace-nowrap', sent ? 'border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-emerald-300' : 'border-line text-mut hover:border-ink')}
+      className={cx('inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] font-medium whitespace-nowrap transition-colors', sent ? 'border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-emerald-300' : 'border-line bg-card text-ink hover:border-ink')}
     >
-      Email: {sent ? 'Sent' : 'Not Sent'}
+      {sent ? <MailCheck className="size-3.5" aria-hidden /> : <Mail className="size-3.5 text-mut" aria-hidden />}
+      {sent ? 'Email sent' : 'Not sent'}
     </button>
   );
 }
@@ -224,9 +241,9 @@ export function ErrorNote({ error }) {
   return <div className="rounded-md border border-red-700/30 bg-red-700/10 px-3 py-2 text-sm text-red-800 dark:text-red-300">{String(error.message || error)}</div>;
 }
 
-export function Tabs({ tabs, value, onChange }) {
+export function Tabs({ tabs, value, onChange, trailing }) {
   return (
-    <div role="tablist" className="flex gap-1 border-b border-line px-5">
+    <div role="tablist" className="sticky top-0 z-10 flex gap-1 border-b border-line bg-bg/95 px-5 backdrop-blur">
       {tabs.map((t) => (
         <button
           key={t.value}
@@ -238,6 +255,7 @@ export function Tabs({ tabs, value, onChange }) {
           {t.icon}{t.label}
         </button>
       ))}
+      {trailing}
     </div>
   );
 }

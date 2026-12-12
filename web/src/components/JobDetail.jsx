@@ -29,7 +29,7 @@ export function JobDetail({ jobId, onClose, onApply, onChanged }) {
     <Drawer
       open={Boolean(jobId)}
       onClose={onClose}
-      width="max-w-2xl"
+      width="max-w-4xl"
       title={job?.title || 'Role'}
       subtitle={job && <span className="flex flex-wrap items-center gap-2"><b className="font-semibold text-ink">{job.company}</b><ResumeTag value={job.matchedResume} /><FitTag value={job.fitScore} /><MatchMeter percent={job.matchPercent} matched={job.matchedSkills} missing={job.missingSkills} />{[job.location, [job.area, job.city, job.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</span>}
       footer={job && (
@@ -44,7 +44,7 @@ export function JobDetail({ jobId, onClose, onApply, onChanged }) {
         <div className="space-y-6 p-5">
           <section className="flex flex-wrap items-end gap-4">
             <Field label="Status"><StatusSelect value={job.status} onChange={(v) => patch({ status: v })} /></Field>
-            <Field label="Outreach"><EmailPill sent={job.emailSent} at={job.emailSentAt} onToggle={(v) => patch({ emailSent: v })} /></Field>
+            <Field label="Outreach"><span className="flex items-center gap-2"><EmailPill sent={job.emailSent} at={job.emailSentAt} noEmail={!job.contactEmail} onToggle={(v) => patch({ emailSent: v })} />{job.contactEmail && <a href={`mailto:${job.contactEmail}`} className="text-[13px] text-mut hover:text-ink">{job.contactEmail}</a>}</span></Field>
             <Field label="Follow-up reminder">
               <input type="date" value={job.followUpDate || ''} onChange={(e) => patch({ followUpDate: e.target.value || null })}
                 className={cx(inputCls, 'h-9', overdue && 'border-orange-500 text-orange-600')} />

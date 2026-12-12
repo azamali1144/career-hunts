@@ -6,6 +6,7 @@
 //   npm run emails:harvest -- --limit 50        -> first N companies (a trial run)
 //   npm run emails:harvest -- --concurrency 16  -> parallel workers (default 16)
 //   npm run emails:harvest -- --no-browser      -> plain HTTP only (no headless Chromium fallback)
+//   npm run emails:harvest -- --retry-empty     -> re-read sites checked before that gave no email (timeouts etc.)
 //   npm run emails:harvest -- --jobs-only       -> only read emails out of saved job descriptions
 // Sources: (1) emails already on the company row from the imported sheets, (2) the company's own website
 // (home, contact, about, careers/jobs, team, privacy pages and the saved careers page), (3) saved job
@@ -19,7 +20,7 @@ import { config } from '../config.js';
 import { httpFetch } from '../scraper/fetcher.js';
 import { hostOf, isSocialJobsUrl, isEmail } from '../services/normalize.js';
 import {
-  extractEmails, extractEmailsFromText, belongsToCompany, classifyEmail, isHiringUrl, pickPages,
+  extractEmails, extractEmailsFromText, cleanEmail, belongsToCompany, classifyEmail, isHiringUrl, pickPages,
   bestEmails, isPlatformEmail, baseDomain,
 } from '../services/emailHarvest.js';
 
@@ -28,6 +29,7 @@ const arg = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1
 const DRY = args.includes('--dry');
 const ALL = args.includes('--all');
 const JOBS_ONLY = args.includes('--jobs-only');
+const RETRY_EMPTY = args.includes('--retry-empty');
 const USE_BROWSER = !args.includes('--no-browser');
 const CONCURRENCY = Number(arg('--concurrency') || 16);
 const LIMIT = Number(arg('--limit') || 0);
@@ -66,8 +68,8 @@ async function backfillSheet() {
     const list = [];
     for (const [field, kind] of [['hr', 'hr'], ['primary', 'general']]) {
       for (const raw of String(c[field] || '').split(/[,;\s]+/)) {
-        const e = raw.trim().toLowerCase();
-        if (isEmail(e)) list.push({ email: e, kind: field === 'hr' ? 'hr' : classifyEmail(e), source: 'sheet', sourceUrl: c.website || null });
+        const e = cleanEmail(raw);
+        if (e && isEmail(e)) list.push({ email: e, kind: field === 'hr' ? 'hr' : classifyEmail(e), source: 'sheet', sourceUrl: c.website || null });
       }
     }
     report.fromSheet += (await save(c.id, list, { site: hostOf(c.website) })).length;
@@ -180,9 +182,10 @@ async function crawl(c) {
 async function harvestSites() {
   const rows = await q(`SELECT id, name, website, careers_url AS "careersUrl" FROM companies
     WHERE coalesce(website, '') <> ''
-      AND ($1::boolean OR emails_checked_at IS NULL OR emails_checked_at < now() - ($2 || ' days')::interval)
+      AND (NOT $4::boolean OR (emails_checked_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM company_emails e WHERE e.company_id = companies.id)))
+      AND ($1::boolean OR $4::boolean OR emails_checked_at IS NULL OR emails_checked_at < now() - ($2 || ' days')::interval)
       AND ($3::int[] IS NULL OR id = ANY($3::int[]))
-    ORDER BY id`, [ALL || Boolean(IDS?.length), String(RECHECK_DAYS), IDS?.length ? IDS : null]);
+    ORDER BY id`, [ALL || Boolean(IDS?.length), String(RECHECK_DAYS), IDS?.length ? IDS : null, RETRY_EMPTY]);
   const todo = rows.filter((c) => !isSocialJobsUrl(c.website)).slice(0, LIMIT || undefined);
   console.log(`[emails] ${todo.length} company websites to read with ${CONCURRENCY} workers${USE_BROWSER ? ' (+ headless fallback)' : ''}${DRY ? ' (dry run)' : ''}`);
   const limit = pLimit(CONCURRENCY);

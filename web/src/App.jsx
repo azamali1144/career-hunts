@@ -76,7 +76,7 @@ function Shell() {
         loc={loc}
         setLoc={setLoc}
       />
-      <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6">
+      <main className="w-full px-4 py-5 sm:px-6 lg:px-8">
         {view === 'feed' && <FeedView loc={loc} setLoc={setLoc} tree={tree} preset={feedPreset} reloadKey={reloadKey} changed={changed} onApply={(j) => setApplyId(j.id)} onOpen={(j) => setDetailId(j.id)} />}
         {view === 'tracker' && <TrackerView loc={loc} reloadKey={reloadKey} onOpen={(j) => setDetailId(j.id)} />}
         {view === 'companies' && <CompaniesView loc={loc} setLoc={setLoc} tree={tree} bump={bump} reloadKey={reloadKey} syncing={Boolean(scrape?.running)} onFilterJobs={(c) => { setFeedPreset({ q: c.name, t: Date.now() }); setView('feed'); }} />}

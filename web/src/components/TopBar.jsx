@@ -16,7 +16,7 @@ export function TopBar({ view, setView, onSync, syncing, progress, onSettings, t
   const ThemeIcon = THEME_ICON[theme];
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-card/95 backdrop-blur">
-      <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+      <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-8">
         <div className="flex items-center gap-3">
           <span className="text-[17px] font-semibold tracking-tight">Career Hunts</span>
           <LocationPicker tree={tree} sel={loc} setSel={setLoc} />

@@ -61,6 +61,20 @@ test('cleanDecisions keeps only missing JD keywords, in the JD spelling', async 
 test('the local cover letter names accepted keywords', async () => {
   const { coverLetterLocal } = await import('../src/studio/coverLetter.js');
   const { text } = coverLetterLocal(base, { ...job, companyName: 'Initech' }, 'Jane Doe', {}, ['Kubernetes']);
-  assert.match(text, /I also work with Kubernetes, which this role calls for\./);
+  assert.match(text, /I also work with Kubernetes/);
   assert.doesNotMatch(coverLetterLocal(base, job, 'Jane Doe', {}).text, /Kubernetes/);
+});
+
+test('the local cover letter is short and precise', async () => {
+  const { coverLetterLocal, shortBullet } = await import('../src/studio/coverLetter.js');
+  const { text } = coverLetterLocal(base, { ...job, companyName: 'Initech' }, 'Jane Doe', {});
+  const words = (text.match(/\S+/g) || []).length;
+  assert.ok(words <= 240, `letter has ${words} words`);
+  assert.match(text, /^Dear Hiring Manager,/);
+  assert.match(text, /Initech/);
+  assert.match(text, /Sincerely,\nJane Doe\nEnclosure$/);
+  assert.doesNotMatch(text, /\b(19|20)\d{2}\b.*\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/);
+  const long = 'Designed and implemented a scalable microservices architecture for a high-volume streaming platform, improving throughput by 40% across all regions, and reducing infrastructure cost by 25% while keeping latency under 100ms for millions of users every day.';
+  const b = shortBullet(long);
+  assert.ok((b.match(/\S+/g) || []).length <= 28 && b.endsWith('.'));
 });

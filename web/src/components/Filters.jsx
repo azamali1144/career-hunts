@@ -50,7 +50,7 @@ export function Filters({ filters, setFilters, sort, setSort, count }) {
       />
       <Select label="Fit" value={filters.fit?.[0]} onChange={(v) => set('fit', v ? [v] : [])} options={FITS} placeholder="Any fit" />
       <Select label="Application status" value={filters.status?.[0]} onChange={(v) => set('status', v ? [v] : [])} options={STATUSES} placeholder="Any status" />
-      <Select label="Email status" value={filters.email} onChange={(v) => set('email', v)} options={[{ value: 'sent', label: 'Email sent' }, { value: 'not_sent', label: 'Email not sent' }]} placeholder="Any email" />
+      <Select label="Email status" value={filters.email} onChange={(v) => set('email', v)} options={[{ value: 'sent', label: 'Email sent' }, { value: 'not_sent', label: 'Email not sent' }, { value: 'has', label: 'Has an email' }, { value: 'none', label: 'No email on file' }]} placeholder="Any email" />
       <Select label="Work mode" value={filters.workMode?.[0]} onChange={(v) => set('workMode', v ? [v] : [])} options={WORK_MODES} placeholder="Any work mode" />
       <Select label="Sort" value={sort} onChange={(v) => setSort(v || 'newest')} options={SORTS} placeholder="Sort" />
       {any && (

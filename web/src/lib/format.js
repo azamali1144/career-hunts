@@ -21,3 +21,18 @@ export function relTime(iso) {
 
 export const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 export const isOverdue = (date, status) => Boolean(date) && date < todayISO() && !['Offer', 'Rejected'].includes(status);
+
+/** "https://www.acme.com/careers" -> "acme.com" */
+export const hostName = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u || ''; } };
+
+/** "Today", "Yesterday", "3d ago", then a short date. */
+export function relDay(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days}d ago`;
+  return fmtDate(iso);
+}

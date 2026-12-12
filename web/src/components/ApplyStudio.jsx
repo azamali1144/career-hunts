@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText, Mail, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw } from 'lucide-react';
+import { FileText, Mail, MailX, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
 import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, EngineNote, SourceTag, HealthNote, Field, inputCls, textareaCls, cx } from './ui.jsx';
@@ -355,11 +355,14 @@ export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
   useEffect(() => { setState(null); setTab('resume'); if (jobId) api.studio(jobId).then(setState).catch(setError); }, [jobId]);
 
   const job = state?.job;
+  // Outreach needs somebody to write to: the company's HR or general email, or one typed earlier.
+  const hasEmail = Boolean(state && (state.recipient?.email || state.application?.recipientEmail));
+  useEffect(() => { if (state && !hasEmail && tab === 'email') setTab('resume'); }, [state, hasEmail, tab]);
   return (
     <Drawer
       open={Boolean(jobId)}
       onClose={onClose}
-      width="max-w-4xl"
+      width="max-w-[min(1240px,94vw)]"
       title={job ? <span>Apply · {job.title}</span> : 'Apply'}
       subtitle={job && (
         <span className="flex flex-wrap items-center gap-2">
@@ -381,11 +384,15 @@ export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
           <Tabs value={tab} onChange={setTab} tabs={[
             { value: 'resume', label: 'ATS Resume', icon: <FileText className="size-4" /> },
             { value: 'cover', label: 'Cover Letter', icon: <ScrollText className="size-4" /> },
-            { value: 'email', label: 'Outreach Email', icon: <Mail className="size-4" /> },
-          ]} />
+            ...(hasEmail ? [{ value: 'email', label: 'Outreach Email', icon: <Mail className="size-4" /> }] : []),
+          ]} trailing={!hasEmail && (
+            <span className="ml-auto hidden items-center gap-1.5 self-center text-[12.5px] text-mut sm:inline-flex" title="Outreach Email appears once the company has an HR or company email. Add one in Companies.">
+              <MailX className="size-3.5" aria-hidden />No email on file, so outreach is hidden
+            </span>
+          )} />
           <div hidden={tab !== 'resume'}><ResumeTab jobId={jobId} state={state} reload={reload} /></div>
           <div hidden={tab !== 'cover'}><CoverLetterTab jobId={jobId} state={state} reload={reload} /></div>
-          <div hidden={tab !== 'email'}><EmailTab jobId={jobId} state={state} reload={reload} smtp={smtp} /></div>
+          {hasEmail && <div hidden={tab !== 'email'}><EmailTab jobId={jobId} state={state} reload={reload} smtp={smtp} /></div>}
         </>
       )}
     </Drawer>

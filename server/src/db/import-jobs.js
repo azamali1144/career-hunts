@@ -1,4 +1,5 @@
 // Import matching-job lists from the terminal: the per-city job hunts (<City>_Matching_Jobs.json or
+// A list's "country" (top level or per job) is used for employers it creates; Pakistan otherwise.
 // .html) and the Gulberg report all work. Give files and/or folders (every .json/.html inside is read).
 //   npm run jobs:import -- [<file-or-folder>...]   (default: data/import/jobs)
 //   npm run jobs:import -- <file-or-folder>... [--dry]
@@ -25,7 +26,7 @@ const LINK_HOSTS = /(^|\.)(linkedin\.com|workable\.com|zohorecruit\.com|bamboohr
 export function readJobList(file) {
   if (/\.json$/i.test(file)) {
     const d = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return { city: d.city || null, jobs: d.jobs || [], noMatch: d.noMatch || [] };
+    return { city: d.city || null, country: d.country || null, jobs: d.jobs || [], noMatch: d.noMatch || [] };
   }
   const { jobs, noMatch } = parseMatchingJobsHtml(file);
   const m = path.basename(file).match(/^([A-Za-z ]+?)_Matching_Jobs/);
@@ -75,7 +76,7 @@ export async function importJobLists(files, { dry = false, log = console.log } =
         name,
         nameKey: normalizeCompanyName(name),
         careersUrl: normalizeUrl(urls[0]) || null,
-        country: DEFAULT_COUNTRY,
+        country: loc.country || list.country || DEFAULT_COUNTRY,
         city: loc.city || list.city || null,
         area: loc.area || null,
         source: 'report',

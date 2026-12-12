@@ -28,6 +28,7 @@
     "serve": "npm run start --workspace server",
     "companies:import": "npm run companies:import --workspace server --",
     "jobs:import": "npm run jobs:import --workspace server --",
+    "import:all": "npm run import:all --workspace server --",
     "jobs:enrich": "npm run jobs:enrich --workspace server --",
     "jobs:rematch": "npm run jobs:rematch --workspace server --",
     "jobs:rescore": "npm run jobs:rescore --workspace server --",

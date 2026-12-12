@@ -329,6 +329,18 @@ npm run jobs:import            # import (reads data/import/jobs by default; file
 Roles pass the same screen and duplicate check as a sync, so re-running adds nothing and roles you deleted or applied to
 stay out. Employers that are not in the city sheet yet (often found on LinkedIn) are added under that city.
 
+To load a finished hunt in one go (company sheets first, then its job lists), put the `.xlsx` sheets and
+`<City>_Matching_Jobs.json` files in one folder and run:
+
+```bash
+npm run import:all -- data/import/saudi --dry   # preview
+npm run import:all -- data/import/saudi         # import companies, then jobs
+```
+
+Each sheet's Country and City columns are used (the Saudi sheets say Saudi Arabia, and the Eastern Province sheet has
+Dammam, Al Khobar and Dhahran rows). Running it again adds nothing: companies are matched by website or by name in the
+same city (Arabic names included), and saved roles are skipped.
+
 ### Filling in job descriptions
 
 Imported roles often arrive with only a title. `npm run jobs:enrich` opens each job's posting URL and saves the full
@@ -387,6 +399,7 @@ Run from the repository root.
 | `npm run db:seed` | Import the HTML report and the companies sheet (idempotent) |
 | `npm run companies:import -- data/import/cities [--dry]` | Import company lists (files or a folder; `--city`, `--area`, `--country` when the file has no such columns; `--dry` to preview) |
 | `npm run jobs:import -- data/import/jobs [--dry]` | Import the per-city matching-job lists (`<City>_Matching_Jobs.json` or `.html`) |
+| `npm run import:all -- <folder> [--dry]` | Import a whole hunt: every company sheet in the folder, then its matching-job lists |
 | `npm run db:import-sqlite` | One-time copy of the old SQLite database into PostgreSQL (`-- --replace` to empty PostgreSQL first) |
 | `npm run db:reset -- --yes` | Drop every table (then migrate + seed again) |
 | `npm run scrape` | One sync from the terminal with a live log |

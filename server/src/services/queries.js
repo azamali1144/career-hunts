@@ -19,7 +19,8 @@ SELECT j.id, j.company_id AS "companyId", c.name AS company, c.careers_url AS "c
        a.ats_before AS "atsBefore", a.ats_after AS "atsAfter", a.base_resume AS "baseResume",
        EXISTS (SELECT 1 FROM documents d WHERE d.application_id = a.id AND d.kind = 'resume_pdf') AS "hasResume",
        EXISTS (SELECT 1 FROM documents d WHERE d.application_id = a.id AND d.kind = 'cover_letter_pdf') AS "hasCoverLetter",
-       a.notes AS notes, a.updated_at AS "applicationUpdatedAt",
+       a.notes AS notes, a.updated_at AS "applicationUpdatedAt", a.recipient_email AS "recipientEmail",
+       c.phone AS "companyPhone", c.category AS "companyCategory",
        c.address AS "companyAddress", j.job_description_raw AS "jobDescriptionRaw",
        j.ai_keywords AS "aiKeywords", j.ai_keywords_hash AS "aiKeywordsHash", j.fit_engine AS "fitEngine",
        c.website_status AS "websiteStatus", c.scrape_status AS "companyScrapeStatus", c.status_note AS "companyNote",
@@ -56,6 +57,9 @@ export async function queryJobs(query = {}) {
   if (status.length) where.push(`COALESCE(a.status,'Pending') = ANY(${p(status)})`);
   if (query.email === 'sent') where.push('COALESCE(a.email_sent,false)');
   if (query.email === 'not_sent') where.push('NOT COALESCE(a.email_sent,false)');
+  const HAS_EMAIL = `COALESCE(c.hr_email, c.primary_email, a.recipient_email, '') <> ''`;
+  if (query.email === 'has') where.push(HAS_EMAIL);
+  if (query.email === 'none') where.push(`NOT (${HAS_EMAIL})`);
   const mode = list(query.workMode).filter((x) => ['On-site', 'Hybrid', 'Remote'].includes(x));
   if (mode.length) where.push(`j.work_mode = ANY(${p(mode)})`);
   if (query.new === 'true') where.push('j.is_new');
@@ -95,7 +99,10 @@ export async function queryJobs(query = {}) {
 function withMatch(row) {
   const { jobDescriptionRaw, aiKeywords, aiKeywordsHash, ingestedVia, companyScrapeStatus, ...rest } = row;
   const m = cachedMatch(row);
-  return { ...rest, source: jobSource(row), health: jobHealth({ ...row, scrapeStatus: companyScrapeStatus }), matchPercent: m.percent, matchResume: m.resume, matchedSkills: m.matched, missingSkills: m.missing, keywordSource: m.keywordSource, matchBasis: m.basis };
+  // Any address we could write to: the company's HR or general email, or one typed in the Apply studio.
+  const contactEmail = row.hrEmail || row.primaryEmail || row.recipientEmail || null;
+  const contactSource = row.hrEmail ? 'hr' : row.primaryEmail ? 'company' : row.recipientEmail ? 'manual' : null;
+  return { ...rest, contactEmail, contactSource, hasDescription: (jobDescriptionRaw || '').length >= 200, source: jobSource(row), health: jobHealth({ ...row, scrapeStatus: companyScrapeStatus }), matchPercent: m.percent, matchResume: m.resume, matchedSkills: m.matched, missingSkills: m.missing, keywordSource: m.keywordSource, matchBasis: m.basis };
 }
 
 export async function getJobRow(id) {

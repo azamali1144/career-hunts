@@ -278,7 +278,8 @@ function EmailTab({ jobId, state, reload, smtp }) {
       reload();
     } catch (e) { setError(e); } finally { setBusy(''); }
   };
-  const mailto = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  // Gmail's web compose window, opened in a new tab (a mailto: link would replace the app in this tab).
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const send = async () => {
     if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 5000); return; }
     setBusy('send'); setError(null); setArmed(false);
@@ -298,6 +299,17 @@ function EmailTab({ jobId, state, reload, smtp }) {
             : state.recipient.source && to === state.recipient.email && <Pill className="border-emerald-600/30 text-emerald-700 dark:text-emerald-300"><ShieldCheck className="size-3.5" />{state.recipient.source === 'hr_email' ? 'HR email' : 'Verified'}</Pill>)}
         </div>
         {!state.recipient.email && <span className="text-[12.5px] text-mut">No published email for this company. Apply on the job page or add an email in Companies.</span>}
+        {state.emails?.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {state.emails.slice(0, 8).map((e) => (
+              <span key={e.email} className={cx('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[12px]', to === e.email ? 'border-ink bg-sunk' : 'border-line')}>
+                <button type="button" className="hover:underline" onClick={() => { setTo(e.email); api.saveEmail(jobId, { recipientEmail: e.email }); }} title="Send to this address">{e.email}</button>
+                <span className="rounded bg-sunk px-1 text-[10px] font-medium tracking-wide text-mut uppercase">{e.jobId === state.job?.id ? 'job post' : e.kind === 'hr' ? 'HR' : 'general'}</span>
+                {e.sourceUrl && /^https?:/.test(e.sourceUrl) && <a href={e.sourceUrl} target="_blank" rel="noreferrer" className="text-mut hover:text-ink" title={`Found on ${e.sourceUrl}`}>source</a>}
+              </span>
+            ))}
+          </div>
+        )}
       </Field>
       <Field label="Subject"><input className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={persist} /></Field>
       <Field label="Body">
@@ -312,12 +324,12 @@ function EmailTab({ jobId, state, reload, smtp }) {
       )}
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => copy(`Subject: ${subject}\n\n${body}`, toast, 'Subject and body copied')} disabled={!body}><Copy className="size-4" />Copy Subject & Body</Button>
-        <a href={mailto} onClick={persist} className={cx('inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-card px-3.5 text-sm font-medium hover:border-ink', (!body || !to) && 'pointer-events-none opacity-50')}><Mail className="size-4" />Open in Mail App</a>
+        <a href={gmail} target="_blank" rel="noreferrer" onClick={persist} className={cx('inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-card px-3.5 text-sm font-medium hover:border-ink', (!body || !to) && 'pointer-events-none opacity-50')}><Mail className="size-4" />Open in Gmail</a>
         {smtp && <Button variant={armed ? 'accent' : 'solid'} onClick={send} busy={busy === 'send'} disabled={!body || !to}><Send className="size-4" />{armed ? 'Click again to send' : 'Send via SMTP'}</Button>}
         {!app.emailSent && body && <Button variant="ghost" onClick={markSent}><Check className="size-4" />Mark as sent</Button>}
       </div>
       <p className="text-[12.5px] text-mut">
-        {smtp ? 'SMTP sends attach the tailored resume and cover letter PDFs.' : 'The mail app can’t attach files automatically: download the PDFs from the first two tabs and attach them.'}
+        {smtp ? 'SMTP sends attach the tailored resume and cover letter PDFs.' : 'Gmail can’t attach files from a link: download the PDFs from the first two tabs and attach them.'}
         {app.emailSent && app.emailSentAt && <> Sent {new Date(app.emailSentAt).toLocaleString()}.</>}
       </p>
     </div>

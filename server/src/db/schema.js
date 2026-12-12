@@ -43,6 +43,8 @@ export const companies = pgTable('companies', {
   lastScrapedAt: ts('last_scraped_at'),
   // Last time a sync looked for a careers page on the website (companies imported without one).
   careersCheckedAt: ts('careers_checked_at'),
+  // Last time the email harvester read the website (npm run emails:harvest).
+  emailsCheckedAt: ts('emails_checked_at'),
   scrapeStatus: text('scrape_status', { enum: ['active', 'no_roles', 'error'] }),
   statusNote: text('status_note'),
   httpStatus: integer('http_status'),
@@ -89,6 +91,22 @@ export const jobs = pgTable('jobs', {
   index('jobs_company_idx').on(t.companyId),
   index('jobs_canonical_url_idx').on(t.canonicalUrl),
 ]);
+
+/**
+ * Every publicly listed email found for a company (never guessed): where it was seen and what kind it is.
+ * kind: hr (hr@, careers@, jobs@, recruit…, or found on a careers/job page) | general (info@, contact@, sales@…).
+ * source: site (company website page) | job (job description or posting page) | sheet (imported sheet).
+ */
+export const companyEmails = pgTable('company_emails', {
+  id: id(),
+  companyId: integer('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+  jobId: integer('job_id').references(() => jobs.id, { onDelete: 'set null' }),
+  email: text('email').notNull(),
+  kind: text('kind', { enum: ['hr', 'general'] }).notNull(),
+  source: text('source').notNull(),
+  sourceUrl: text('source_url'),
+  foundAt: created('found_at'),
+}, (t) => [uniqueIndex('company_emails_uq').on(t.companyId, t.email), index('company_emails_company_idx').on(t.companyId)]);
 
 export const APP_STATUSES = ['Pending', 'Applied', 'Interviewing', 'Technical Test', 'Offer', 'Rejected', 'Ghosted'];
 

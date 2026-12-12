@@ -278,7 +278,8 @@ function EmailTab({ jobId, state, reload, smtp }) {
       reload();
     } catch (e) { setError(e); } finally { setBusy(''); }
   };
-  const mailto = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  // Gmail's web compose window, opened in a new tab (a mailto: link would replace the app in this tab).
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const send = async () => {
     if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 5000); return; }
     setBusy('send'); setError(null); setArmed(false);
@@ -323,12 +324,12 @@ function EmailTab({ jobId, state, reload, smtp }) {
       )}
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => copy(`Subject: ${subject}\n\n${body}`, toast, 'Subject and body copied')} disabled={!body}><Copy className="size-4" />Copy Subject & Body</Button>
-        <a href={mailto} onClick={persist} className={cx('inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-card px-3.5 text-sm font-medium hover:border-ink', (!body || !to) && 'pointer-events-none opacity-50')}><Mail className="size-4" />Open in Mail App</a>
+        <a href={gmail} target="_blank" rel="noreferrer" onClick={persist} className={cx('inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-card px-3.5 text-sm font-medium hover:border-ink', (!body || !to) && 'pointer-events-none opacity-50')}><Mail className="size-4" />Open in Gmail</a>
         {smtp && <Button variant={armed ? 'accent' : 'solid'} onClick={send} busy={busy === 'send'} disabled={!body || !to}><Send className="size-4" />{armed ? 'Click again to send' : 'Send via SMTP'}</Button>}
         {!app.emailSent && body && <Button variant="ghost" onClick={markSent}><Check className="size-4" />Mark as sent</Button>}
       </div>
       <p className="text-[12.5px] text-mut">
-        {smtp ? 'SMTP sends attach the tailored resume and cover letter PDFs.' : 'The mail app can’t attach files automatically: download the PDFs from the first two tabs and attach them.'}
+        {smtp ? 'SMTP sends attach the tailored resume and cover letter PDFs.' : 'Gmail can’t attach files from a link: download the PDFs from the first two tabs and attach them.'}
         {app.emailSent && app.emailSentAt && <> Sent {new Date(app.emailSentAt).toLocaleString()}.</>}
       </p>
     </div>

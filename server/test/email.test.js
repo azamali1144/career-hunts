@@ -30,3 +30,11 @@ test('shortCompany drops legal suffixes', async () => {
   assert.equal(shortCompany('Texinity Technologies (SMC - PVT) Ltd'), 'Texinity Technologies');
   assert.equal(shortCompany('AlphaBOLD Pakistan Pvt Ltd - Islamabad'), 'AlphaBOLD Pakistan');
 });
+
+test('shortRole keeps only the role for subjects', async () => {
+  const { shortRole } = await import('../src/studio/text.js');
+  assert.equal(shortRole('Senior Software Engineer, Test Product Engineering Bengaluru Securiti AI', 'Securiti / Veeam Office'), 'Senior Software Engineer');
+  assert.equal(shortRole('Sr. Python Developer (Remote) - Lahore', 'X'), 'Sr. Python Developer');
+  assert.equal(shortRole('Full Stack Developer at Emumba', 'Emumba Pvt Ltd'), 'Full Stack Developer');
+  assert.equal(shortRole('Backend Engineer', 'Initech'), 'Backend Engineer');
+});

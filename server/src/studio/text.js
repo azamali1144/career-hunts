@@ -55,3 +55,22 @@ export function shortCompany(name = '') {
     .trim();
   return n || String(name).trim();
 }
+
+const ROLE_WORD = /\b(engineer|developer|programmer|architect|scientist|lead|manager|analyst|designer|consultant|specialist|administrator|intern|head|director|officer|expert|devops|sre)\b/i;
+const PLACE_TAIL = /\b(remote|hybrid|on-?site|onsite|full[- ]?time|part[- ]?time|contract|islamabad|rawalpindi|lahore|karachi|faisalabad|peshawar|multan|pakistan|riyadh|jeddah|dammam|khobar|al khobar|dhahran|ksa|saudi arabia|dubai|uae|bengaluru|bangalore|hyderabad|pune|india|london|usa|us)\b/gi;
+
+/**
+ * A short role title for a subject line or a sentence: "Senior Software Engineer, Test Product Engineering
+ * Bengaluru Securiti AI" -> "Senior Software Engineer". Drops brackets, locations, the company name and anything
+ * after a separator, keeping the part that names the role.
+ */
+export function shortRole(title = '', companyName = '') {
+  let t = String(title).replace(/\s*[([][^)\]]*[)\]]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const parts = t.split(/\s+[|–—@-]\s+|\s+at\s+|,\s*|\s*\/\s*(?=[A-Z][a-z]+\s)/).map((p) => p.trim()).filter(Boolean);
+  t = parts.find((p) => ROLE_WORD.test(p)) || parts[0] || t;
+  const company = shortCompany(companyName || '').split(/\s*\/\s*/)[0];
+  if (company.length > 2) t = t.replace(new RegExp(`\\b${company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b.*$`, 'i'), '');
+  t = t.replace(PLACE_TAIL, ' ').replace(/\s+/g, ' ').replace(/[\s,.:;-]+$/, '').trim();
+  if (t.split(' ').length > 7) t = t.split(' ').slice(0, 7).join(' ');
+  return t || String(title).trim();
+}

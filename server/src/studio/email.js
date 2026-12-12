@@ -2,7 +2,7 @@ import { extractSkills, literalSpelling, techFirst } from '../services/keywords.
 import { claudeJson, withFallback } from '../services/ai.js';
 import { resumeToText, jobText } from './tailor.js';
 import { pickAchievements } from './coverLetter.js';
-import { joinList, lowerFirst, titleCase, wordCount, yearsOfExperience, findBannedWords } from './text.js';
+import { joinList, lowerFirst, titleCase, wordCount, yearsOfExperience, findBannedWords, shortRole } from './text.js';
 
 export const EMAIL_MAX_WORDS = 110;
 
@@ -36,8 +36,9 @@ export function emailLocal(resume, job, applicantName) {
   const [top] = pickAchievements(resume, job, 1);
   const company = job.companyName || 'your';
 
-  const subject = `Application for ${job.title} - ${name}`;
-  const p1 = `I'm applying for the ${job.title} role at ${job.companyName || 'your company'}. I have ${years} years of experience building software${matched.length ? `, mostly with ${joinList(matched.slice(0, 3))}` : ''}.`;
+  const role = shortRole(job.title, job.companyName);
+  const subject = `Application for ${role} - ${name}`;
+  const p1 = `I'm applying for the ${role} role at ${job.companyName || 'your company'}. I have ${years} years of experience building software${matched.length ? `, mostly with ${joinList(matched.slice(0, 3))}` : ''}.`;
   const p2 = [
     matched.length > 3 ? `I also work with ${joinList(matched.slice(3, 6))}, which I saw in your posting.` : `I have shipped and run production systems end to end.`,
     top ? `At ${top.org}, I ${shortClause(top.text)}.` : null,
@@ -66,12 +67,13 @@ Rules:
   1. The exact role title and years of relevant experience.
   2. Two crisp sentences on the most relevant stack or project match. Only facts from the resume.
   3. Say the tailored resume and cover letter are attached, and that you are available for a quick chat.
-- Subject: "Application for <Role> - <Name>".`,
+- Subject: "Application for <Role> - <Name>". Use the short role given as Role (no team, location or company in it).`,
     }],
-    user: `<job>\nCompany: ${job.companyName}\nTitle: ${job.title}\n${jobText(job).slice(0, 6000)}\n</job>\n<resume>\n${resumeToText(resume)}\n</resume>\nName: ${applicantName || titleCase(resume.name)}`,
+    user: `<job>\nCompany: ${job.companyName}\nTitle: ${job.title}\nRole: ${shortRole(job.title, job.companyName)}\n${jobText(job).slice(0, 6000)}\n</job>\n<resume>\n${resumeToText(resume)}\n</resume>\nName: ${applicantName || titleCase(resume.name)}`,
     schema: EMAIL_SCHEMA,
     maxTokens: 3000,
   });
+  out.subject = `Application for ${shortRole(job.title, job.companyName)} - ${applicantName || titleCase(resume.name)}`;
   const problems = lintEmail(out.body);
   if (problems.length) throw new Error(`email failed tone check: ${problems.join('; ')}`);
   return out;

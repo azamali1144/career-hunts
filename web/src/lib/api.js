@@ -45,6 +45,9 @@ export const api = {
   email: (id, body) => request('POST', `/api/studio/${id}/email`, body),
   saveEmail: (id, body) => request('PUT', `/api/studio/${id}/email`, body),
   sendEmail: (id) => request('POST', `/api/studio/${id}/email/send`),
+  attachments: (id) => request('GET', `/api/studio/${id}/attachments`),
+  prepareAttachments: (id) => request('POST', `/api/studio/${id}/attachments`),
+  attachmentUrl: (id, name) => `/api/studio/${id}/attachments/${name}`,
   fileUrl: (id, name) => `/api/studio/${id}/files/${name}`,
 
   companies: (params) => request('GET', `/api/companies${qs(params)}`),

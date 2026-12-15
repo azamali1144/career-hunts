@@ -2,7 +2,7 @@ import { and, eq, desc } from 'drizzle-orm';
 import { db, one, q, q1, nowIso } from '../db/client.js';
 import { applications, companies, jobs, documents, tailoringRuns } from '../db/schema.js';
 import { config } from '../config.js';
-import { getResume } from '../services/resumes.js';
+import { getResume, getResumeFile, RESUME_LABEL } from '../services/resumes.js';
 import { logActivity } from '../services/activity.js';
 import { sendMail } from '../services/mailer.js';
 import { parseResume } from './parseResume.js';
@@ -222,17 +222,56 @@ export async function saveEmail(jobId, { subject, body, recipientEmail }) {
   return { application: await updateApp(app.id, patch), problems: body != null ? lintEmail(body) : [] };
 }
 
-/** Send via SMTP with the tailored resume and cover letter attached, then mark Applied + Email Sent. */
+/**
+ * What an outreach email carries, as Resume.pdf and Cover letter.pdf:
+ * - resume: the resume tailored for this job when there is one, otherwise the uploaded base
+ *   resume that matches the job (the same pick the ATS Resume tab starts with);
+ * - cover letter: the one written for this job; with `generate`, one is written now when the
+ *   job has none yet.
+ */
+export async function emailAttachments(jobId, { generate = false } = {}) {
+  const job = await getJob(jobId);
+  let app = await ensureApplication(jobId);
+  const out = [];
+  const pick = app.baseResume || matchFor(job).resume || defaultResumeKind(job);
+
+  const tailored = app.tailoredResumeJson ? await getDocument(app.id, 'resume_pdf') : null;
+  if (tailored) {
+    out.push({ kind: 'resume', filename: 'Resume.pdf', source: 'tailored', resumeKind: app.baseResume, label: `Tailored ${RESUME_LABEL[app.baseResume] || 'resume'}`, content: tailored.data, size: tailored.size });
+  } else {
+    const kind = pick;
+    const file = await getResumeFile(kind);
+    if (file) out.push({ kind: 'resume', filename: 'Resume.pdf', source: 'base', resumeKind: kind, label: RESUME_LABEL[kind], content: file.data, size: file.data.length });
+    else out.push({ kind: 'resume', filename: 'Resume.pdf', source: 'missing', resumeKind: kind, label: `${RESUME_LABEL[kind]} not uploaded (add it in Settings)` });
+  }
+
+  let letter = app.coverLetterText ? await getDocument(app.id, 'cover_letter_pdf') : null;
+  let generated = false;
+  if (!letter && generate) {
+    await coverLetterForJob(jobId, { kind: pick });
+    app = await ensureApplication(jobId);
+    letter = await getDocument(app.id, 'cover_letter_pdf');
+    generated = Boolean(letter);
+  }
+  out.push(letter
+    ? { kind: 'cover_letter', filename: 'Cover letter.pdf', source: generated ? 'generated' : 'saved', label: `Cover letter for ${job.companyName}`, content: letter.data, size: letter.size, stale: coverLetterStale(app) }
+    : { kind: 'cover_letter', filename: 'Cover letter.pdf', source: 'missing', label: 'Cover letter (written when you open or send)' });
+  return out;
+}
+
+/** The attachment list without the file bytes, for the Outreach Email tab. */
+export const describeAttachments = (list) => list.map(({ content, ...rest }) => rest);
+
+/** Send via SMTP with the resume and a tailored cover letter attached, then mark Applied + Email Sent. */
 export async function sendEmailForJob(jobId) {
   const job = await getJob(jobId);
   const app = await ensureApplication(jobId);
   if (!app.recipientEmail) throw httpError(400, 'No recipient email set.');
   if (!app.emailSubject || !app.emailBody) throw httpError(400, 'Generate or write the email first.');
-  const attachments = [];
-  for (const [kind, filename] of [['resume_pdf', 'Resume.pdf'], ['cover_letter_pdf', 'Cover letter.pdf']]) {
-    const d = await getDocument(app.id, kind);
-    if (d) attachments.push({ filename, content: d.data, contentType: d.mimeType });
-  }
+  const files = await emailAttachments(jobId, { generate: true });
+  const missing = files.filter((f) => !f.content);
+  if (missing.length) throw httpError(400, `Not sent: ${missing.map((f) => f.label).join('; ')}.`);
+  const attachments = files.map((f) => ({ filename: f.filename, content: f.content, contentType: 'application/pdf' }));
   await sendMail({ to: app.recipientEmail, subject: app.emailSubject, text: app.emailBody, attachments });
   const ts = nowIso();
   const updated = await updateApp(app.id, {
@@ -241,7 +280,7 @@ export async function sendEmailForJob(jobId) {
     status: app.status === 'Pending' ? 'Applied' : app.status,
     appliedAt: app.appliedAt || ts,
   });
-  await logActivity({ jobId, applicationId: app.id, type: 'email_sent', message: `Email sent to ${app.recipientEmail} via SMTP (${attachments.length} attachment(s))` });
+  await logActivity({ jobId, applicationId: app.id, type: 'email_sent', message: `Email sent to ${app.recipientEmail} via SMTP with ${files.map((f) => `${f.filename} (${f.source})`).join(' and ')}` });
   if (app.status === 'Pending') await logActivity({ jobId, applicationId: app.id, type: 'status_change', message: 'Status Pending → Applied' });
   await db.update(jobs).set({ isNew: false }).where(eq(jobs.id, job.id));
   await blockAppliedJob(job.id);

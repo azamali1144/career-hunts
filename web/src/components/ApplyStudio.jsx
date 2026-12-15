@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText, Mail, MailX, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw } from 'lucide-react';
+import { FileText, Mail, MailX, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw, Paperclip, Loader2 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
 import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, EngineNote, SourceTag, HealthNote, Field, inputCls, textareaCls, cx } from './ui.jsx';
@@ -256,7 +256,59 @@ function CoverLetterTab({ jobId, state, reload }) {
   );
 }
 
-function EmailTab({ jobId, state, reload, smtp }) {
+const SOURCE_TAG = { tailored: 'tailored', base: 'base resume', saved: 'tailored', generated: 'just written', missing: 'missing' };
+const kb = (n) => (n ? `${Math.max(1, Math.round(n / 1024))} KB` : '');
+
+/**
+ * The PDFs this email carries: the tailored resume (or the matching base resume when none was
+ * tailored) and a cover letter for this job, written on first open when there is none yet.
+ */
+function Attachments({ jobId, active, version, onWritten }) {
+  const [files, setFiles] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [stamp, setStamp] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    let gone = false;
+    setBusy(true); setError(null);
+    api.prepareAttachments(jobId)
+      .then((r) => { if (gone) return; setFiles(r.attachments); setStamp(Date.now()); if (r.attachments.some((f) => f.source === 'generated')) onWritten?.(); })
+      .catch((e) => !gone && setError(e))
+      .finally(() => !gone && setBusy(false));
+    return () => { gone = true; };
+  }, [jobId, active, version]);
+
+  return (
+    <Field label="Attachments">
+      <ErrorNote error={error} />
+      {busy && !files && <span className="inline-flex items-center gap-1.5 text-[12.5px] text-mut"><Loader2 className="size-3.5 animate-spin" />Preparing resume and writing the cover letter…</span>}
+      {files && (
+        <div className="flex flex-wrap gap-2">
+          {files.map((f) => (
+            <div key={f.kind} className={cx('flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-[13px]', f.source === 'missing' ? 'border-dashed border-red-700/40' : 'border-line')}>
+              <Paperclip className="size-4 text-mut" aria-hidden />
+              <div className="min-w-0">
+                <div className="font-medium">{f.filename} <span className="font-normal text-mut">{kb(f.size)}</span></div>
+                <div className="text-[12px] text-mut">{f.label}</div>
+              </div>
+              <Pill className={cx('text-[10.5px] tracking-wide uppercase', f.source === 'missing' ? 'border-red-700/40 text-red-700' : f.source === 'base' ? 'border-line text-mut' : 'border-emerald-600/30 text-emerald-700 dark:text-emerald-300')}>{SOURCE_TAG[f.source]}</Pill>
+              {f.stale && <Pill className="border-amber-500/50 text-[10.5px] text-amber-800 dark:text-amber-300" title="Written before your latest keyword choices. Regenerate it in the Cover Letter tab if you like.">older keywords</Pill>}
+              {f.source !== 'missing' && (
+                <>
+                  <a className="text-mut hover:text-ink" href={`${api.attachmentUrl(jobId, f.kind === 'resume' ? 'resume.pdf' : 'cover-letter.pdf')}?t=${stamp}`} target="_blank" rel="noreferrer" title="Preview"><ExternalLink className="size-4" /></a>
+                  <a className="text-mut hover:text-ink" href={`${api.attachmentUrl(jobId, f.kind === 'resume' ? 'resume.pdf' : 'cover-letter.pdf')}?download=1&t=${stamp}`} download={f.filename} title="Download"><Download className="size-4" /></a>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Field>
+  );
+}
+
+function EmailTab({ jobId, state, reload, smtp, active }) {
   const app = state.application;
   const [to, setTo] = useState(app.recipientEmail || state.recipient.email || '');
   const [subject, setSubject] = useState(app.emailSubject || '');
@@ -322,6 +374,7 @@ function EmailTab({ jobId, state, reload, smtp }) {
           {lint.banned.map((w) => <Pill key={w} className="border-red-700/40 text-red-700">avoid “{w}”</Pill>)}
         </div>
       )}
+      <Attachments jobId={jobId} active={active} version={`${app.updatedAt}`} onWritten={reload} />
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => copy(`Subject: ${subject}\n\n${body}`, toast, 'Subject and body copied')} disabled={!body}><Copy className="size-4" />Copy Subject & Body</Button>
         <a href={gmail} target="_blank" rel="noreferrer" onClick={persist} className={cx('inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-card px-3.5 text-sm font-medium hover:border-ink', (!body || !to) && 'pointer-events-none opacity-50')}><Mail className="size-4" />Open in Gmail</a>
@@ -329,7 +382,7 @@ function EmailTab({ jobId, state, reload, smtp }) {
         {!app.emailSent && body && <Button variant="ghost" onClick={markSent}><Check className="size-4" />Mark as sent</Button>}
       </div>
       <p className="text-[12.5px] text-mut">
-        {smtp ? 'SMTP sends attach the tailored resume and cover letter PDFs.' : 'Gmail can’t attach files from a link: download the PDFs from the first two tabs and attach them.'}
+        {smtp ? 'Send via SMTP attaches both PDFs above. ' : ''}Open in Gmail can’t attach files from a link: download the two PDFs above and attach them there.
         {app.emailSent && app.emailSentAt && <> Sent {new Date(app.emailSentAt).toLocaleString()}.</>}
       </p>
     </div>
@@ -404,7 +457,7 @@ export function ApplyStudio({ jobId, onClose, onChanged, smtp }) {
           )} />
           <div hidden={tab !== 'resume'}><ResumeTab jobId={jobId} state={state} reload={reload} /></div>
           <div hidden={tab !== 'cover'}><CoverLetterTab jobId={jobId} state={state} reload={reload} /></div>
-          {hasEmail && <div hidden={tab !== 'email'}><EmailTab jobId={jobId} state={state} reload={reload} smtp={smtp} /></div>}
+          {hasEmail && <div hidden={tab !== 'email'}><EmailTab jobId={jobId} state={state} reload={reload} smtp={smtp} active={tab === 'email'} /></div>}
         </>
       )}
     </Drawer>

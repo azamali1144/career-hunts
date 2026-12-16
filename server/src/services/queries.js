@@ -2,6 +2,7 @@ import { q, q1 } from '../db/client.js';
 import { locationConditions } from './locations.js';
 import { cachedMatch } from './match.js';
 import { jobSource, jobHealth } from './jobSource.js';
+import { NOT_APPLIED_STATUSES, SET_ASIDE_STATUSES } from '../db/schema.js';
 
 /**
  * Read model for the job feed: jobs + company + application, flattened.
@@ -29,6 +30,14 @@ FROM jobs j
 JOIN companies c ON c.id = j.company_id
 LEFT JOIN applications a ON a.job_id = j.id`;
 
+const sqlList = (xs) => xs.map((x) => `'${x}'`).join(',');
+const STATUS = `COALESCE(a.status,'Pending')`;
+/** Not applied yet: Pending or one of your own labels (Shortlisted, Hold, Ignore, ...). */
+const NOT_APPLIED = `${STATUS} IN (${sqlList(NOT_APPLIED_STATUSES)})`;
+/** Ignore / Irrelevant / Expired: kept out of the feed and its counts unless you ask for them. */
+const SET_ASIDE = `${STATUS} IN (${sqlList(SET_ASIDE_STATUSES)})`;
+const STATUS_ORDER = ['Offer', 'Technical Test', 'Interviewing', 'Applied', 'Shortlisted', 'Pending', 'Hold', 'Ghosted', 'Rejected', 'Expired', 'Irrelevant', 'Ignore'];
+
 const FIT_ORDER = `CASE j.fit_score WHEN 'Strong' THEN 0 WHEN 'Good' THEN 1 ELSE 2 END`;
 const SORTS = {
   // No is_new here: opening a job must not move it, now or after a reload.
@@ -36,11 +45,11 @@ const SORTS = {
   fit: `${FIT_ORDER}, CASE j.matched_resume WHEN 'Both' THEN 0 WHEN 'AI' THEN 1 ELSE 2 END, lower(c.name)`,
   company: 'lower(c.name), lower(j.title)',
   location: `c.country NULLS LAST, c.city NULLS LAST, c.area NULLS LAST, ${FIT_ORDER}, lower(c.name)`,
-  status: `CASE COALESCE(a.status,'Pending') WHEN 'Offer' THEN 0 WHEN 'Technical Test' THEN 1 WHEN 'Interviewing' THEN 2 WHEN 'Applied' THEN 3 WHEN 'Pending' THEN 4 WHEN 'Ghosted' THEN 5 ELSE 6 END, lower(c.name)`,
+  status: `CASE ${STATUS} ${STATUS_ORDER.map((x, i) => `WHEN '${x}' THEN ${i}`).join(' ')} ELSE ${STATUS_ORDER.length} END, lower(c.name)`,
   followup: 'a.follow_up_date IS NULL, a.follow_up_date, lower(c.name)',
 };
 
-const OVERDUE = `a.follow_up_date IS NOT NULL AND a.follow_up_date < CURRENT_DATE AND a.status NOT IN ('Offer','Rejected')`;
+const OVERDUE = `a.follow_up_date IS NOT NULL AND a.follow_up_date < CURRENT_DATE AND a.status NOT IN ('Offer','Rejected',${sqlList(SET_ASIDE_STATUSES)})`;
 const list = (v) => (v == null || v === '' ? [] : String(v).split(',').map((x) => x.trim()).filter(Boolean));
 
 export async function queryJobs(query = {}) {
@@ -54,7 +63,9 @@ export async function queryJobs(query = {}) {
   const fit = list(query.fit).filter((x) => ['Strong', 'Good', 'Partial'].includes(x));
   if (fit.length) where.push(`j.fit_score = ANY(${p(fit)})`);
   const status = list(query.status);
-  if (status.length) where.push(`COALESCE(a.status,'Pending') = ANY(${p(status)})`);
+  if (status.length) where.push(`${STATUS} = ANY(${p(status)})`);
+  // Jobs you set aside (Ignore, Irrelevant, Expired) leave the feed unless you filter for them.
+  else if (query.setAside !== 'show' && query.ids == null && !query.companyId) where.push(`NOT (${SET_ASIDE})`);
   if (query.email === 'sent') where.push('COALESCE(a.email_sent,false)');
   if (query.email === 'not_sent') where.push('NOT COALESCE(a.email_sent,false)');
   const HAS_EMAIL = `COALESCE(c.hr_email, c.primary_email, a.recipient_email, '') <> ''`;
@@ -65,7 +76,7 @@ export async function queryJobs(query = {}) {
   if (query.new === 'true') where.push('j.is_new');
   if (query.newToday === 'true') where.push(`j.ingested_at >= now() - interval '1 day'`);
   if (query.interviews === 'true') where.push(`a.status IN ('Interviewing','Technical Test')`);
-  if (query.applied === 'true') where.push(`COALESCE(a.status,'Pending') <> 'Pending'`);
+  if (query.applied === 'true') where.push(`NOT (${NOT_APPLIED})`);
   if (query.overdue === 'true') where.push(OVERDUE);
   if (query.companyId) where.push(`j.company_id = ${p(Number(query.companyId))}`);
   if (query.ids) {
@@ -116,11 +127,13 @@ export function kpis(query = {}) {
   const where = ['j.is_active', ...locationConditions(query, p)];
   return q1(`
     SELECT
-      COUNT(*)::int AS total,
-      COUNT(*) FILTER (WHERE j.ingested_at >= now() - interval '1 day')::int AS "newToday",
-      COUNT(*) FILTER (WHERE j.is_new)::int AS unseen,
-      COUNT(*) FILTER (WHERE COALESCE(a.status,'Pending') = 'Pending')::int AS pending,
-      COUNT(*) FILTER (WHERE COALESCE(a.status,'Pending') <> 'Pending')::int AS applied,
+      COUNT(*) FILTER (WHERE NOT (${SET_ASIDE}))::int AS total,
+      COUNT(*) FILTER (WHERE j.ingested_at >= now() - interval '1 day' AND NOT (${SET_ASIDE}))::int AS "newToday",
+      COUNT(*) FILTER (WHERE j.is_new AND NOT (${SET_ASIDE}))::int AS unseen,
+      COUNT(*) FILTER (WHERE ${STATUS} = 'Pending')::int AS pending,
+      COUNT(*) FILTER (WHERE NOT (${NOT_APPLIED}))::int AS applied,
+      COUNT(*) FILTER (WHERE ${STATUS} IN ('Shortlisted','Hold'))::int AS "myLabels",
+      COUNT(*) FILTER (WHERE ${SET_ASIDE})::int AS "setAside",
       COUNT(*) FILTER (WHERE COALESCE(a.email_sent,false))::int AS "emailsSent",
       COUNT(*) FILTER (WHERE a.status IN ('Interviewing','Technical Test'))::int AS interviews,
       COUNT(*) FILTER (WHERE a.status = 'Offer')::int AS offers,

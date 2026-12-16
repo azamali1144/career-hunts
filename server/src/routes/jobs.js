@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { eq, inArray, desc } from 'drizzle-orm';
-import { db, one, nowIso } from '../db/client.js';
-import { jobs, activity, companies, APP_STATUSES } from '../db/schema.js';
+import { db, one, nowIso, q1 } from '../db/client.js';
+import { jobs, activity, companies, APP_STATUSES, hasApplied } from '../db/schema.js';
 import { queryJobs, getJobRow, kpis, healthSummary } from '../services/queries.js';
 import { updateApplication } from '../services/applications.js';
 import { toInt, httpError } from './util.js';
@@ -41,7 +41,14 @@ jobsRouter.post('/bulk', async (req, res) => {
   } else if (action === 'applied' || action === 'status') {
     const next = action === 'applied' ? 'Applied' : status;
     if (!APP_STATUSES.includes(next)) throw httpError(400, 'Invalid status');
-    for (const id of ids) await updateApplication(id, { status: next });
+    for (const id of ids) {
+      // "Mark applied" moves only jobs you haven't applied to yet; it never pulls one back from Interviewing etc.
+      if (action === 'applied') {
+        const cur = await q1('SELECT status FROM applications WHERE job_id = $1', [id]);
+        if (hasApplied(cur?.status)) continue;
+      }
+      await updateApplication(id, { status: next });
+    }
   } else throw httpError(400, 'Unknown action');
   res.json({ updated: ids.length });
 });

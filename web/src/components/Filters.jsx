@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react';
-import { STATUSES, FITS, WORK_MODES, SORTS } from '../lib/constants.js';
+import { PIPELINE_STATUSES, MY_STATUSES, FITS, WORK_MODES, SORTS } from '../lib/constants.js';
 import { cx, inputCls } from './ui.jsx';
 
 function Seg({ label, options, value, onChange }) {
@@ -17,11 +17,15 @@ function Seg({ label, options, value, onChange }) {
   );
 }
 
-function Select({ label, value, onChange, options, placeholder }) {
+const opt = (o) => <option key={o.value ?? o} value={o.value ?? o}>{o.label ?? o}</option>;
+
+/** options: a flat list, or groups: [{ label, options }]. */
+function Select({ label, value, onChange, options = [], groups, placeholder }) {
   return (
     <select aria-label={label} value={value || ''} onChange={(e) => onChange(e.target.value || undefined)} className={cx(inputCls, 'h-9 pr-8')}>
       <option value="">{placeholder}</option>
-      {options.map((o) => <option key={o.value ?? o} value={o.value ?? o}>{o.label ?? o}</option>)}
+      {options.map(opt)}
+      {groups?.map((g) => <optgroup key={g.label} label={g.label}>{g.options.map(opt)}</optgroup>)}
     </select>
   );
 }
@@ -49,7 +53,7 @@ export function Filters({ filters, setFilters, sort, setSort, count }) {
         options={[{ value: 'all', label: 'All' }, { value: 'AI', label: 'AI/ML' }, { value: 'SDE', label: 'Senior SDE' }, { value: 'Both', label: 'Both' }]}
       />
       <Select label="Fit" value={filters.fit?.[0]} onChange={(v) => set('fit', v ? [v] : [])} options={FITS} placeholder="Any fit" />
-      <Select label="Application status" value={filters.status?.[0]} onChange={(v) => set('status', v ? [v] : [])} options={STATUSES} placeholder="Any status" />
+      <Select label="Application status" value={filters.status?.[0]} onChange={(v) => set('status', v ? [v] : [])} groups={[{ label: 'Application', options: PIPELINE_STATUSES }, { label: 'My labels', options: MY_STATUSES }]} placeholder="Any status" />
       <Select label="Email status" value={filters.email} onChange={(v) => set('email', v)} options={[{ value: 'sent', label: 'Email sent' }, { value: 'not_sent', label: 'Email not sent' }, { value: 'has', label: 'Has an email' }, { value: 'none', label: 'No email on file' }]} placeholder="Any email" />
       <Select label="Work mode" value={filters.workMode?.[0]} onChange={(v) => set('workMode', v ? [v] : [])} options={WORK_MODES} placeholder="Any work mode" />
       <Select label="Sort" value={sort} onChange={(v) => setSort(v || 'newest')} options={SORTS} placeholder="Sort" />

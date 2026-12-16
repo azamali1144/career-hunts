@@ -1,6 +1,6 @@
 import { and, eq, desc } from 'drizzle-orm';
 import { db, one, q, q1, nowIso } from '../db/client.js';
-import { applications, companies, jobs, documents, tailoringRuns } from '../db/schema.js';
+import { applications, companies, jobs, documents, tailoringRuns, hasApplied } from '../db/schema.js';
 import { config } from '../config.js';
 import { getResume, getResumeFile, RESUME_LABEL } from '../services/resumes.js';
 import { logActivity } from '../services/activity.js';
@@ -277,11 +277,11 @@ export async function sendEmailForJob(jobId) {
   const updated = await updateApp(app.id, {
     emailSent: true,
     emailSentAt: ts,
-    status: app.status === 'Pending' ? 'Applied' : app.status,
+    status: hasApplied(app.status) ? app.status : 'Applied',
     appliedAt: app.appliedAt || ts,
   });
   await logActivity({ jobId, applicationId: app.id, type: 'email_sent', message: `Email sent to ${app.recipientEmail} via SMTP with ${files.map((f) => `${f.filename} (${f.source})`).join(' and ')}` });
-  if (app.status === 'Pending') await logActivity({ jobId, applicationId: app.id, type: 'status_change', message: 'Status Pending → Applied' });
+  if (!hasApplied(app.status)) await logActivity({ jobId, applicationId: app.id, type: 'status_change', message: `Status ${app.status} → Applied` });
   await db.update(jobs).set({ isNew: false }).where(eq(jobs.id, job.id));
   await blockAppliedJob(job.id);
   return { application: updated };

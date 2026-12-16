@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FileText, Mail, MailX, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw, Paperclip, Loader2 } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { hasApplied } from '../lib/constants.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
 import { Drawer, Tabs, Button, Pill, ErrorNote, ResumeTag, FitTag, MatchMeter, EngineNote, SourceTag, HealthNote, Field, inputCls, textareaCls, cx } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
@@ -337,7 +338,7 @@ function EmailTab({ jobId, state, reload, smtp, active }) {
     setBusy('send'); setError(null); setArmed(false);
     try { await persist(); await api.sendEmail(jobId); toast(`Sent to ${to}`); reload(); } catch (e) { setError(e); } finally { setBusy(''); }
   };
-  const markSent = async () => { await persist(); await api.updateApplication(jobId, { emailSent: true, status: app.status === 'Pending' ? 'Applied' : app.status }); toast('Marked as sent'); reload(); };
+  const markSent = async () => { await persist(); await api.updateApplication(jobId, { emailSent: true, status: hasApplied(app.status) ? app.status : 'Applied' }); toast('Marked as sent'); reload(); };
 
   return (
     <div className="space-y-4 p-5">

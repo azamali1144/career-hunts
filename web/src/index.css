@@ -56,6 +56,7 @@ tr.job-row[data-row='ghosted'] { --row-bg: light-dark(rgba(113, 113, 122, 0.08),
 tr.job-row[data-row='shortlisted'] { --row-bg: light-dark(rgba(101, 163, 13, 0.08), rgba(101, 163, 13, 0.15)); --row-edge: #65a30d; }
 tr.job-row[data-row='hold'] { --row-bg: light-dark(rgba(8, 145, 178, 0.07), rgba(8, 145, 178, 0.15)); --row-edge: #0891b2; }
 tr.job-row[data-row='skip'] { --row-bg: light-dark(rgba(234, 88, 12, 0.07), rgba(234, 88, 12, 0.15)); --row-edge: #ea580c; }
+tr.job-row[data-row='unable-to-apply'] { --row-bg: light-dark(rgba(192, 38, 211, 0.06), rgba(192, 38, 211, 0.14)); --row-edge: #c026d3; }
 tr.job-row[data-row='ignore'] { --row-bg: light-dark(rgba(51, 65, 85, 0.07), rgba(148, 163, 184, 0.12)); --row-edge: #475569; }
 tr.job-row[data-row='irrelevant'] { --row-bg: light-dark(rgba(219, 39, 119, 0.06), rgba(219, 39, 119, 0.14)); --row-edge: #db2777; }
 tr.job-row[data-row='expired'] { --row-bg: light-dark(rgba(161, 98, 7, 0.07), rgba(161, 98, 7, 0.15)); --row-edge: #a16207; }

@@ -50,6 +50,7 @@ const STATUS_HINT = {
   Shortlisted: 'Want to apply, high priority',
   Hold: 'Decide later',
   Skip: 'Passing on this one, hide',
+  'Unable to apply': "Tried, but couldn't apply, hide",
   Ignore: 'Not for me, hide from the feed',
   Irrelevant: "Doesn't match my skills, hide",
   Expired: 'Posting closed or gone, hide',

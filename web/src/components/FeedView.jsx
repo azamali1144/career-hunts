@@ -8,6 +8,7 @@ import { JobTable } from './JobTable.jsx';
 import { Button, ErrorNote, cx } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
 import { locParams, locLabel, groupKey } from '../lib/location.js';
+import { hasApplied } from '../lib/constants.js';
 
 const ISSUE_NAME = { aggregator: 'aggregator ads (e.g. Jobz.pk)', listing: 'search/category pages', 'site-down': 'company website down', 'no-link': 'no posting link' };
 
@@ -82,7 +83,7 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
       await api.bulk(ids, action);
       toast(`${label}: ${ids.length} role(s)`);
       setSelected(new Set());
-      setJobs((xs) => xs.map((x) => (!ids.includes(x.id) ? x : action === 'seen' ? { ...x, isNew: false } : { ...x, isNew: false, status: x.status === 'Pending' ? 'Applied' : x.status })));
+      setJobs((xs) => xs.map((x) => (!ids.includes(x.id) ? x : action === 'seen' ? { ...x, isNew: false } : { ...x, isNew: false, status: hasApplied(x.status) ? x.status : 'Applied' })));
       refreshKpis();
     } catch (e) { toast(e.message, 'error'); }
   };

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Mail, FileText } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { STATUSES, STATUS_DOT } from '../lib/constants.js';
+import { STATUSES, STATUS_DOT, SET_ASIDE_STATUSES, hasApplied } from '../lib/constants.js';
 import { ResumeTag, FitTag, ErrorNote, NewBadge, cx } from './ui.jsx';
 import { fmtDate, isOverdue } from '../lib/format.js';
 import { useToast } from '../lib/useToast.jsx';
@@ -14,9 +14,10 @@ export function TrackerView({ loc, reloadKey, onOpen }) {
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);
   const [hidePending, setHidePending] = useState(false);
+  const [showSetAside, setShowSetAside] = useState(false);
   const toast = useToast();
 
-  const load = () => api.jobs({ sort: 'followup', ...locParams(loc) }).then(setJobs).catch(setError);
+  const load = () => api.jobs({ sort: 'followup', setAside: 'show', ...locParams(loc) }).then(setJobs).catch(setError);
   useEffect(() => { load(); }, [reloadKey, loc]);
 
   const move = async (job, status) => {
@@ -25,14 +26,15 @@ export function TrackerView({ loc, reloadKey, onOpen }) {
     try { await api.updateApplication(job.id, { status }); toast(`${job.company}: ${status}`); load(); } catch (e) { toast(e.message, 'error'); load(); }
   };
 
-  const columns = STATUSES.filter((s) => !(hidePending && s === 'Pending'));
+  const columns = STATUSES.filter((s) => !(hidePending && s === 'Pending') && (showSetAside || !SET_ASIDE_STATUSES.includes(s)));
   const overdue = jobs.filter((j) => isOverdue(j.followUpDate, j.status));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-xl font-medium">Pipeline</h2>
-        <span className="text-sm text-mut">{jobs.filter((j) => j.status !== 'Pending').length} in progress · {overdue.length} overdue follow-ups</span>
+        <span className="text-sm text-mut">{jobs.filter((j) => hasApplied(j.status)).length} in progress · {overdue.length} overdue follow-ups</span>
         <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={hidePending} onChange={(e) => setHidePending(e.target.checked)} className="size-4 accent-[#ff4f00]" />Hide Pending column</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showSetAside} onChange={(e) => setShowSetAside(e.target.checked)} className="size-4 accent-[#ff4f00]" />Show Ignore, Irrelevant, Expired</label>
       </div>
       <ErrorNote error={error} />
       <div className="flex gap-3 overflow-x-auto pb-4">

@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { X, Loader2, ChevronDown, Check, Globe, Ban, Mail, MailCheck, MailX } from 'lucide-react';
-import { STATUS_STYLE, STATUSES, STATUS_DOT } from '../lib/constants.js';
+import { STATUS_STYLE, STATUSES, STATUS_DOT, MY_STATUSES } from '../lib/constants.js';
 
 export const cx = (...c) => c.filter(Boolean).join(' ');
 
@@ -47,6 +47,11 @@ const STATUS_HINT = {
   Offer: 'Offer received',
   Rejected: 'Closed by the company',
   Ghosted: 'No reply after follow-ups',
+  Shortlisted: 'Want to apply, high priority',
+  Hold: 'Decide later',
+  Ignore: 'Not for me, hide from the feed',
+  Irrelevant: "Doesn't match my skills, hide",
+  Expired: 'Posting closed or gone, hide',
 };
 
 /**
@@ -64,7 +69,7 @@ export function StatusSelect({ value, onChange, className }) {
   const place = () => {
     const r = btn.current?.getBoundingClientRect();
     if (!r) return;
-    const h = STATUSES.length * 44 + 12;
+    const h = Math.min(STATUSES.length * 40 + 40, window.innerHeight - 16);
     const below = window.innerHeight - r.bottom > h + 8;
     setPos({ left: Math.min(r.left, window.innerWidth - 240), top: below ? r.bottom + 6 : Math.max(8, r.top - h - 6) });
   };
@@ -116,10 +121,12 @@ export function StatusSelect({ value, onChange, className }) {
           aria-activedescendant={`${id}-${active}`}
           onKeyDown={onKey}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-50 w-[230px] rounded-xl border border-line bg-card p-1.5 shadow-xl focus:outline-none"
-          style={{ left: pos.left, top: pos.top }}
+          className="fixed z-50 w-[240px] overflow-y-auto rounded-xl border border-line bg-card p-1.5 shadow-xl focus:outline-none"
+          style={{ left: pos.left, top: pos.top, maxHeight: 'calc(100vh - 16px)' }}
         >
           {STATUSES.map((s, i) => (
+            <Fragment key={s}>
+            {s === MY_STATUSES[0] && <div className="mx-1 mt-1.5 mb-1 border-t border-line px-1.5 pt-2 text-[11px] font-medium tracking-wide text-mut uppercase" role="presentation">My labels</div>}
             <div
               key={s}
               id={`${id}-${i}`}
@@ -136,6 +143,7 @@ export function StatusSelect({ value, onChange, className }) {
               </span>
               {s === value && <Check className="size-4 shrink-0 text-acc" aria-hidden />}
             </div>
+            </Fragment>
           ))}
         </div>
       )}

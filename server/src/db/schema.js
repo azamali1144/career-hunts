@@ -108,7 +108,16 @@ export const companyEmails = pgTable('company_emails', {
   foundAt: created('found_at'),
 }, (t) => [uniqueIndex('company_emails_uq').on(t.companyId, t.email), index('company_emails_company_idx').on(t.companyId)]);
 
-export const APP_STATUSES = ['Pending', 'Applied', 'Interviewing', 'Technical Test', 'Offer', 'Rejected', 'Ghosted'];
+/** The application pipeline, from not yet applied to an outcome. */
+export const PIPELINE_STATUSES = ['Pending', 'Applied', 'Interviewing', 'Technical Test', 'Offer', 'Rejected', 'Ghosted'];
+/** Your own triage labels for a job you haven't applied to (yet). */
+export const MY_STATUSES = ['Shortlisted', 'Hold', 'Ignore', 'Irrelevant', 'Expired'];
+export const APP_STATUSES = [...PIPELINE_STATUSES, ...MY_STATUSES];
+/** Statuses that mean you have not applied: Pending plus your own labels. */
+export const NOT_APPLIED_STATUSES = ['Pending', ...MY_STATUSES];
+/** Set aside: hidden from the feed unless you filter for them. */
+export const SET_ASIDE_STATUSES = ['Ignore', 'Irrelevant', 'Expired'];
+export const hasApplied = (status) => !NOT_APPLIED_STATUSES.includes(status || 'Pending');
 
 export const applications = pgTable('applications', {
   id: id(),

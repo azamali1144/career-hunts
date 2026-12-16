@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
-import { applications, jobs, APP_STATUSES } from '../db/schema.js';
+import { applications, jobs, APP_STATUSES, hasApplied } from '../db/schema.js';
 import { ensureApplication } from '../studio/service.js';
 import { logActivity } from './activity.js';
 import { httpError } from '../routes/util.js';
@@ -16,7 +16,8 @@ export async function updateApplication(jobId, body) {
   if (body.status != null && body.status !== app.status) {
     if (!APP_STATUSES.includes(body.status)) throw httpError(400, `Invalid status ${body.status}`);
     patch.status = body.status;
-    if (body.status !== 'Pending' && !app.appliedAt) patch.appliedAt = ts;
+    // Your own labels (Hold, Ignore, ...) are not an application, so they don't set an applied date.
+    if (hasApplied(body.status) && !app.appliedAt) patch.appliedAt = ts;
     events.push({ type: body.status === 'Applied' ? 'applied' : 'status_change', message: `Status ${app.status} → ${body.status}` });
   }
   if (body.emailSent != null && Boolean(body.emailSent) !== app.emailSent) {

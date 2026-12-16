@@ -8,7 +8,7 @@ const CARDS = [
   { key: 'emailsSent', label: 'Emails sent', filter: { email: 'sent' } },
   { key: 'interviews', label: 'Interviews', filter: { interviews: 'true' } },
   { key: 'myLabels', label: 'Shortlisted / Hold', hint: 'Jobs you labelled Shortlisted or Hold', filter: { status: ['Shortlisted', 'Hold'] } },
-  { key: 'setAside', label: 'Set aside', hint: 'Jobs you marked Skip, Ignore, Irrelevant or Expired. They are hidden from the feed and the other counts.', filter: { status: ['Skip', 'Ignore', 'Irrelevant', 'Expired'] } },
+  { key: 'setAside', label: 'Set aside', hint: 'Jobs you marked Skip, Unable to apply, Ignore, Irrelevant or Expired. They are hidden from the feed and the other counts.', filter: { status: ['Skip', 'Unable to apply', 'Ignore', 'Irrelevant', 'Expired'] } },
 ];
 
 /** KPI strip; clicking a card applies its filter (clicking again clears it). */

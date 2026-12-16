@@ -36,7 +36,7 @@ const STATUS = `COALESCE(a.status,'Pending')`;
 const NOT_APPLIED = `${STATUS} IN (${sqlList(NOT_APPLIED_STATUSES)})`;
 /** Ignore / Irrelevant / Expired: kept out of the feed and its counts unless you ask for them. */
 const SET_ASIDE = `${STATUS} IN (${sqlList(SET_ASIDE_STATUSES)})`;
-const STATUS_ORDER = ['Offer', 'Technical Test', 'Interviewing', 'Applied', 'Shortlisted', 'Pending', 'Hold', 'Ghosted', 'Rejected', 'Skip', 'Expired', 'Irrelevant', 'Ignore'];
+const STATUS_ORDER = ['Offer', 'Technical Test', 'Interviewing', 'Applied', 'Shortlisted', 'Pending', 'Hold', 'Ghosted', 'Rejected', 'Unable to apply', 'Skip', 'Expired', 'Irrelevant', 'Ignore'];
 
 const FIT_ORDER = `CASE j.fit_score WHEN 'Strong' THEN 0 WHEN 'Good' THEN 1 ELSE 2 END`;
 const SORTS = {
@@ -64,7 +64,7 @@ export async function queryJobs(query = {}) {
   if (fit.length) where.push(`j.fit_score = ANY(${p(fit)})`);
   const status = list(query.status);
   if (status.length) where.push(`${STATUS} = ANY(${p(status)})`);
-  // Jobs you set aside (Skip, Ignore, Irrelevant, Expired) leave the feed unless you filter for them.
+  // Jobs you set aside (Skip, Unable to apply, Ignore, Irrelevant, Expired) leave the feed unless you filter for them.
   else if (query.setAside !== 'show' && query.ids == null && !query.companyId) where.push(`NOT (${SET_ASIDE})`);
   if (query.email === 'sent') where.push('COALESCE(a.email_sent,false)');
   if (query.email === 'not_sent') where.push('NOT COALESCE(a.email_sent,false)');

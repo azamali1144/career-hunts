@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import pLimit from 'p-limit';
 import { and, eq, inArray, isNotNull, notInArray, or, isNull, ne, sql } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
-import { companies, jobs, scrapeLogs } from '../db/schema.js';
+import { companies, jobs, scrapeLogs, applications } from '../db/schema.js';
 import { config } from '../config.js';
 import { collectPostings } from './adapters/index.js';
 import { findCareersPage } from './discover.js';
@@ -73,7 +73,7 @@ async function scrapeCompany(company) {
     company = { ...company, careersUrl: found.url };
   }
   const result = await collectPostings(company.careersUrl);
-  const summary = { companyId: company.id, name: company.name, ats: result.ats, status: result.status, found: result.postings.length, newJobs: [], matched: 0, skipped: 0, error: result.error || null };
+  const summary = { companyId: company.id, name: company.name, ats: result.ats, status: result.status, found: result.postings.length, newJobs: [], matched: 0, skipped: 0, updated: 0, duplicates: 0, blocked: 0, notMatching: 0, error: result.error || null };
   const seenIds = [];
 
   for (const p of result.postings) {
@@ -82,11 +82,14 @@ async function scrapeCompany(company) {
     const dup = await findDuplicate(company, p.title, p.url);
     if (dup.blocked) {
       summary.skipped += 1;
+      summary.blocked += 1;
       continue;
     }
     if (dup.job) {
+      summary.duplicates += 1;
       if (dup.job.companyId === company.id) {
-        await upsertJob({ companyId: company.id, title: p.title, jobUrl: p.url, location: p.location, jobDescriptionRaw: p.description }, { markNew: false, existing: dup.job });
+        const r = await upsertJob({ companyId: company.id, title: p.title, jobUrl: p.url, location: p.location, jobDescriptionRaw: p.description }, { markNew: false, existing: dup.job, pendingOnly: true });
+        if (r.updated) summary.updated += 1;
         seenIds.push(dup.job.id);
       }
       summary.matched += 1;
@@ -96,6 +99,7 @@ async function scrapeCompany(company) {
     const fit = await evaluateFit({ companyName: company.name, title: p.title, location: p.location, techStack, jobDescriptionRaw: p.description });
     if (!fit.matchedResume) {
       summary.skipped += 1;
+      summary.notMatching += 1;
       continue;
     }
     const { job, created } = await upsertJob({
@@ -121,8 +125,10 @@ async function scrapeCompany(company) {
 
   // Structured ATS feeds are authoritative: roles that vanished are closed.
   if (result.reliable && !result.error) {
+    // Only Pending roles are touched; anything you have acted on keeps its details.
+    const acted = db.select({ id: applications.jobId }).from(applications).where(ne(applications.status, 'Pending'));
     await db.update(jobs).set({ isActive: false, updatedAt: nowIso() })
-      .where(and(eq(jobs.companyId, company.id), seenIds.length ? notInArray(jobs.id, seenIds) : undefined));
+      .where(and(eq(jobs.companyId, company.id), notInArray(jobs.id, acted), seenIds.length ? notInArray(jobs.id, seenIds) : undefined));
   }
 
   const scrapeStatus = result.error ? 'error' : summary.matched ? 'active' : 'no_roles';
@@ -209,6 +215,8 @@ export async function runScrape({ trigger = 'manual', companyIds = null, locatio
     errors: results.filter((r) => r.error).map((r) => ({ company: r.name, error: r.error })),
     perCompany: results.map(({ name, ats, found, matched, error }) => ({ name, ats, found, matched, error })),
   };
+  const sum = (k) => results.reduce((n, r) => n + (r[k] || 0), 0);
+  const counts = { updated: sum('updated'), duplicates: sum('duplicates'), blocked: sum('blocked'), notMatching: sum('notMatching'), listed: sum('found') };
   await db.update(scrapeLogs).set({
     finishedAt: nowIso(),
     companiesChecked: results.length,
@@ -220,5 +228,5 @@ export async function runScrape({ trigger = 'manual', companyIds = null, locatio
   scrapeState.running = false;
   scrapeState.current = [];
   emit({ type: 'done', newJobs: summary.newJobs.length, errors: summary.errors.length, checked: results.length });
-  return { runId: log.id, checked: results.length, newJobs: summary.newJobs.length, errors: summary.errors.length };
+  return { runId: log.id, checked: results.length, newJobs: summary.newJobs.length, errors: summary.errors.length, ...counts, errorList: summary.errors };
 }

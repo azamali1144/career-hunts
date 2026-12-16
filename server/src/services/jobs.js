@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { db, one, nowIso } from '../db/client.js';
-import { jobs, companies } from '../db/schema.js';
+import { jobs, companies, applications } from '../db/schema.js';
 import { findDuplicate } from './dedupe.js';
 import { normalizeTitle, normalizeUrl, canonicalUrl, titleKey, detectWorkMode } from './normalize.js';
 import { logActivity } from './activity.js';
@@ -18,7 +18,7 @@ async function companyOf(input, tx) {
  * Insert a job if it is new, otherwise refresh last_seen_at on the row we already have.
  * Returns { job, created } or { blocked } when the role was deleted or applied to before.
  */
-export async function upsertJob(input, { markNew = true, source = 'scraper', existing, tx = db } = {}) {
+export async function upsertJob(input, { markNew = true, source = 'scraper', existing, tx = db, pendingOnly = false } = {}) {
   let found = existing;
   if (found === undefined) {
     const dup = await findDuplicate(await companyOf(input, tx), input.title, input.jobUrl, tx);
@@ -28,11 +28,21 @@ export async function upsertJob(input, { markNew = true, source = 'scraper', exi
   const ts = nowIso();
   if (found) {
     const patch = { lastSeenAt: ts, isActive: true };
-    for (const [k, v] of Object.entries({ techStack: input.techStack, location: input.location, jobDescriptionRaw: input.jobDescriptionRaw })) {
-      if (v && !found[k]) patch[k] = v;
+    const fresh = { techStack: input.techStack, location: input.location, jobDescriptionRaw: input.jobDescriptionRaw };
+    if (pendingOnly) {
+      // Sync rule: refresh a role's details only while it is still Pending (no application, or status Pending).
+      const app = await one(tx.select({ status: applications.status }).from(applications).where(eq(applications.jobId, found.id)));
+      if ((app?.status || 'Pending') !== 'Pending') {
+        await tx.update(jobs).set({ lastSeenAt: ts }).where(eq(jobs.id, found.id));
+        return { job: found, created: false, updated: false };
+      }
+      for (const [k, v] of Object.entries(fresh)) if (v && v !== found[k]) patch[k] = v;
+    } else {
+      for (const [k, v] of Object.entries(fresh)) if (v && !found[k]) patch[k] = v;
     }
+    const updated = Object.keys(patch).some((k) => !['lastSeenAt', 'isActive'].includes(k));
     await tx.update(jobs).set({ ...patch, updatedAt: ts }).where(eq(jobs.id, found.id));
-    return { job: { ...found, ...patch }, created: false };
+    return { job: { ...found, ...patch }, created: false, updated };
   }
   const [row] = await tx.insert(jobs).values({
     companyId: input.companyId,

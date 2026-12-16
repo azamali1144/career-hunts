@@ -43,6 +43,13 @@
       "when": 1797061613721,
       "tag": "0005_company_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797403928252,
+      "tag": "0006_outreach_cc_bcc",
+      "breakpoints": true
     }
   ]
 }

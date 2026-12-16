@@ -125,7 +125,10 @@ export const applications = pgTable('applications', {
   status: text('status', { enum: APP_STATUSES }).notNull().default('Pending'),
   emailSent: boolean('email_sent').notNull().default(false),
   emailSentAt: ts('email_sent_at'),
+  /** Outreach To list; several addresses are comma-separated. */
   recipientEmail: text('recipient_email'),
+  recipientCc: text('recipient_cc'),
+  recipientBcc: text('recipient_bcc'),
   baseResume: text('base_resume', { enum: ['AI', 'SDE'] }),
   tailoredResumeJson: text('tailored_resume_json'),
   atsBefore: integer('ats_before'),

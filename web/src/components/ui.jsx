@@ -49,6 +49,7 @@ const STATUS_HINT = {
   Ghosted: 'No reply after follow-ups',
   Shortlisted: 'Want to apply, high priority',
   Hold: 'Decide later',
+  Skip: 'Passing on this one, hide',
   Ignore: 'Not for me, hide from the feed',
   Irrelevant: "Doesn't match my skills, hide",
   Expired: 'Posting closed or gone, hide',

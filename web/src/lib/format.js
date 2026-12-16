@@ -20,7 +20,7 @@ export function relTime(iso) {
 }
 
 export const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-export const isOverdue = (date, status) => Boolean(date) && date < todayISO() && !['Offer', 'Rejected', 'Ignore', 'Irrelevant', 'Expired'].includes(status);
+export const isOverdue = (date, status) => Boolean(date) && date < todayISO() && !['Offer', 'Rejected', 'Skip', 'Ignore', 'Irrelevant', 'Expired'].includes(status);
 
 /** "https://www.acme.com/careers" -> "acme.com" */
 export const hostName = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u || ''; } };

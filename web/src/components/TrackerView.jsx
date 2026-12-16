@@ -34,7 +34,7 @@ export function TrackerView({ loc, reloadKey, onOpen }) {
         <h2 className="text-xl font-medium">Pipeline</h2>
         <span className="text-sm text-mut">{jobs.filter((j) => hasApplied(j.status)).length} in progress · {overdue.length} overdue follow-ups</span>
         <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={hidePending} onChange={(e) => setHidePending(e.target.checked)} className="size-4 accent-[#ff4f00]" />Hide Pending column</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showSetAside} onChange={(e) => setShowSetAside(e.target.checked)} className="size-4 accent-[#ff4f00]" />Show Ignore, Irrelevant, Expired</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showSetAside} onChange={(e) => setShowSetAside(e.target.checked)} className="size-4 accent-[#ff4f00]" />Show Skip, Ignore, Irrelevant, Expired</label>
       </div>
       <ErrorNote error={error} />
       <div className="flex gap-3 overflow-x-auto pb-4">

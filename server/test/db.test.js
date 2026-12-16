@@ -153,7 +153,7 @@ test('your own labels: set-aside jobs leave the feed, labels are not "applied"',
   const mk = async (title) => (await m.upsertJob({ company: other, companyId: 3, title, jobUrl: `https://other.example/jobs/${encodeURIComponent(title)}` })).job.id;
   const [held, ignored, sent] = [await mk('Python Developer'), await mk('AI Engineer'), await mk('Backend Engineer')];
   await m.updateApplication(held, { status: 'Hold' });
-  await m.updateApplication(ignored, { status: 'Ignore' });
+  await m.updateApplication(ignored, { status: 'Skip' });
   await m.updateApplication(sent, { status: 'Applied' });
   const app = async (id) => m.q1('SELECT status, applied_at FROM applications WHERE job_id = $1', [id]);
   assert.equal((await app(held)).applied_at, null, 'a label is not an application');
@@ -162,7 +162,7 @@ test('your own labels: set-aside jobs leave the feed, labels are not "applied"',
   const ids = async (query) => (await queryJobs({ companyId: undefined, ...query })).filter((r) => r.companyId === 3).map((r) => r.id);
   assert.ok(!(await ids({})).includes(ignored), 'Ignore is hidden from the feed');
   assert.ok((await ids({})).includes(held));
-  assert.deepEqual(await ids({ status: 'Ignore' }), [ignored], 'but shows when you filter for it');
+  assert.deepEqual(await ids({ status: 'Skip' }), [ignored], 'but shows when you filter for it');
   assert.ok((await ids({ setAside: 'show' })).includes(ignored));
   const applied = await ids({ applied: 'true' });
   assert.ok(applied.includes(sent) && !applied.includes(held) && !applied.includes(ignored));

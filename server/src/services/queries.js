@@ -111,7 +111,7 @@ function withMatch(row) {
   const { jobDescriptionRaw, aiKeywords, aiKeywordsHash, ingestedVia, companyScrapeStatus, ...rest } = row;
   const m = cachedMatch(row);
   // Any address we could write to: the company's HR or general email, or one typed in the Apply studio.
-  const contactEmail = row.hrEmail || row.primaryEmail || row.recipientEmail || null;
+  const contactEmail = row.hrEmail || row.primaryEmail || row.recipientEmail?.split(',')[0].trim() || null;
   const contactSource = row.hrEmail ? 'hr' : row.primaryEmail ? 'company' : row.recipientEmail ? 'manual' : null;
   return { ...rest, contactEmail, contactSource, hasDescription: (jobDescriptionRaw || '').length >= 200, source: jobSource(row), health: jobHealth({ ...row, scrapeStatus: companyScrapeStatus }), matchPercent: m.percent, matchResume: m.resume, matchedSkills: m.matched, missingSkills: m.missing, keywordSource: m.keywordSource, matchBasis: m.basis };
 }

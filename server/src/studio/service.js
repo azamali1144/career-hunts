@@ -213,12 +213,42 @@ export async function emailForJob(jobId, { kind } = {}) {
   return { application: updated, recipient: rcpt, problems: res.problems, engine: res.engine, engineError: res.engineError };
 }
 
-export async function saveEmail(jobId, { subject, body, recipientEmail }) {
+const ADDRESS = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
+
+/** "a@x.com, b@y.com; c@z.com" or an array -> unique lower-case addresses, in order. */
+export function parseAddresses(value) {
+  const parts = (Array.isArray(value) ? value : String(value ?? '').split(/[,;\s]+/)).map((s) => String(s).trim().toLowerCase()).filter(Boolean);
+  return [...new Set(parts)];
+}
+
+/**
+ * To, CC and BCC lists for an outreach email. Each address goes in one list only (To wins, then CC),
+ * and every one must look like an email address.
+ */
+export function outreachRecipients({ to, cc, bcc }) {
+  const seen = new Set();
+  const take = (v) => parseAddresses(v).filter((a) => !seen.has(a) && seen.add(a));
+  const out = { to: take(to), cc: take(cc), bcc: take(bcc) };
+  const bad = [...out.to, ...out.cc, ...out.bcc].filter((a) => !ADDRESS.test(a));
+  if (bad.length) throw httpError(400, `Not an email address: ${bad.join(', ')}`);
+  return out;
+}
+
+export async function saveEmail(jobId, { subject, body, recipientEmail, recipientCc, recipientBcc }) {
   const app = await ensureApplication(jobId);
   const patch = {};
   if (subject != null) patch.emailSubject = subject;
   if (body != null) patch.emailBody = body;
-  if (recipientEmail != null) patch.recipientEmail = recipientEmail;
+  if (recipientEmail != null || recipientCc != null || recipientBcc != null) {
+    const r = outreachRecipients({
+      to: recipientEmail ?? app.recipientEmail,
+      cc: recipientCc ?? app.recipientCc,
+      bcc: recipientBcc ?? app.recipientBcc,
+    });
+    patch.recipientEmail = r.to.join(', ') || null;
+    patch.recipientCc = r.cc.join(', ') || null;
+    patch.recipientBcc = r.bcc.join(', ') || null;
+  }
   return { application: await updateApp(app.id, patch), problems: body != null ? lintEmail(body) : [] };
 }
 
@@ -266,13 +296,14 @@ export const describeAttachments = (list) => list.map(({ content, ...rest }) => 
 export async function sendEmailForJob(jobId) {
   const job = await getJob(jobId);
   const app = await ensureApplication(jobId);
-  if (!app.recipientEmail) throw httpError(400, 'No recipient email set.');
+  const rcpt = outreachRecipients({ to: app.recipientEmail, cc: app.recipientCc, bcc: app.recipientBcc });
+  if (!rcpt.to.length) throw httpError(400, 'No To address set.');
   if (!app.emailSubject || !app.emailBody) throw httpError(400, 'Generate or write the email first.');
   const files = await emailAttachments(jobId, { generate: true });
   const missing = files.filter((f) => !f.content);
   if (missing.length) throw httpError(400, `Not sent: ${missing.map((f) => f.label).join('; ')}.`);
   const attachments = files.map((f) => ({ filename: f.filename, content: f.content, contentType: 'application/pdf' }));
-  await sendMail({ to: app.recipientEmail, subject: app.emailSubject, text: app.emailBody, attachments });
+  await sendMail({ to: rcpt.to, cc: rcpt.cc, bcc: rcpt.bcc, subject: app.emailSubject, text: app.emailBody, attachments });
   const ts = nowIso();
   const updated = await updateApp(app.id, {
     emailSent: true,
@@ -280,7 +311,7 @@ export async function sendEmailForJob(jobId) {
     status: hasApplied(app.status) ? app.status : 'Applied',
     appliedAt: app.appliedAt || ts,
   });
-  await logActivity({ jobId, applicationId: app.id, type: 'email_sent', message: `Email sent to ${app.recipientEmail} via SMTP with ${files.map((f) => `${f.filename} (${f.source})`).join(' and ')}` });
+  await logActivity({ jobId, applicationId: app.id, type: 'email_sent', message: `Email sent to ${[rcpt.to.join(', '), rcpt.cc.length && `cc ${rcpt.cc.join(', ')}`, rcpt.bcc.length && `bcc ${rcpt.bcc.join(', ')}`].filter(Boolean).join('; ')} via SMTP with ${files.map((f) => `${f.filename} (${f.source})`).join(' and ')}` });
   if (!hasApplied(app.status)) await logActivity({ jobId, applicationId: app.id, type: 'status_change', message: `Status ${app.status} → Applied` });
   await db.update(jobs).set({ isNew: false }).where(eq(jobs.id, job.id));
   await blockAppliedJob(job.id);

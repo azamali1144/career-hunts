@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText, Mail, MailX, ScrollText, Download, Copy, Wand2, AlertTriangle, ShieldCheck, Send, ExternalLink, Check, X, RotateCcw, Paperclip, Loader2 } from 'lucide-react';
+import { FileText, Mail, MailX, ScrollText, Download, Copy, Wand2, AlertTriangle, Send, ExternalLink, Check, X, RotateCcw, Paperclip, Loader2 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { hasApplied } from '../lib/constants.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
@@ -309,9 +309,112 @@ function Attachments({ jobId, active, version, onWritten }) {
   );
 }
 
+const ROLES = ['to', 'cc', 'bcc'];
+const ROLE_LABEL = { to: 'To', cc: 'CC', bcc: 'BCC' };
+const EMAIL_RE = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
+const splitAddresses = (v) => String(v || '').split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+
+/** Saved To/CC/BCC as one list of { email, role }; a new job starts with the suggested address in To. */
+function initialRecipients(app, suggested) {
+  const list = [];
+  for (const role of ROLES) {
+    const saved = { to: app.recipientEmail, cc: app.recipientCc, bcc: app.recipientBcc }[role];
+    for (const email of splitAddresses(saved)) if (!list.some((r) => r.email === email)) list.push({ email, role });
+  }
+  if (!list.length && suggested) list.push({ email: suggested.toLowerCase(), role: 'to' });
+  return list;
+}
+
+const byRole = (list) => Object.fromEntries(ROLES.map((role) => [role, list.filter((r) => r.role === role).map((r) => r.email)]));
+
+/**
+ * The company's known emails plus any you type, each one off or set to To, CC or BCC.
+ * Clicking an address switches it on (To) or off.
+ */
+function Recipients({ state, recipients, onChange }) {
+  const [draft, setDraft] = useState('');
+  const [draftRole, setDraftRole] = useState('to');
+  const [bad, setBad] = useState('');
+  const known = (state.emails || []).slice(0, 12);
+  const knownSet = new Set(known.map((e) => e.email.toLowerCase()));
+  const extras = recipients.filter((r) => !knownSet.has(r.email));
+  const roleOf = (email) => recipients.find((r) => r.email === email)?.role || null;
+  const setRole = (email, role) => {
+    const rest = recipients.filter((r) => r.email !== email);
+    onChange(role ? [...rest, { email, role }] : rest);
+  };
+  const add = () => {
+    const parts = splitAddresses(draft);
+    if (!parts.length) return;
+    const wrong = parts.filter((p) => !EMAIL_RE.test(p));
+    if (wrong.length) { setBad(`Not an email address: ${wrong.join(', ')}`); return; }
+    setBad('');
+    onChange([...recipients.filter((r) => !parts.includes(r.email)), ...parts.map((email) => ({ email, role: draftRole }))]);
+    setDraft('');
+  };
+  const unverified = (email) => state.recipient.source === 'primary_email' && !state.recipient.verified && email === state.recipient.email?.toLowerCase();
+
+  const row = (email, tag, extra) => {
+    const role = roleOf(email);
+    return (
+      <div key={email} className={cx('flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-[13px]', role ? 'border-ink/60 bg-card' : 'border-line')}>
+        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+          <input type="checkbox" className="size-4 accent-acc" checked={Boolean(role)} onChange={(e) => setRole(email, e.target.checked ? 'to' : null)} />
+          <span className={cx('truncate', !role && 'text-mut')}>{email}</span>
+        </label>
+        {tag}
+        {unverified(email) && <Pill className="border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300"><AlertTriangle className="size-3.5" />Unverified</Pill>}
+        {extra}
+        <div className="inline-flex overflow-hidden rounded-md border border-line" role="group" aria-label={`Send ${email} as`}>
+          {ROLES.map((r) => (
+            <button key={r} type="button" onClick={() => setRole(email, role === r ? null : r)}
+              className={cx('px-2 py-0.5 text-[11.5px] font-medium', role === r ? 'bg-ink text-bg' : 'text-mut hover:text-ink')}
+              aria-pressed={role === r}>{ROLE_LABEL[r]}</button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const groups = byRole(recipients);
+  return (
+    <div className="flex flex-col gap-1.5 text-sm">
+      <span className="text-[13px] text-mut">Recipients <span className="text-[12px]">(tick the addresses to email, then pick To, CC or BCC for each)</span></span>
+      {!state.recipient.email && !known.length && <span className="text-[12.5px] text-mut">No published email for this company. Type one below, apply on the job page, or add an email in Companies.</span>}
+      <div className="flex flex-col gap-1.5">
+        {known.map((e) => row(e.email.toLowerCase(), (
+          <>
+            <span className="rounded bg-sunk px-1 text-[10px] font-medium tracking-wide text-mut uppercase">{e.jobId === state.job?.id ? 'job post' : e.kind === 'hr' ? 'HR' : 'general'}</span>
+            {e.sourceUrl && /^https?:/.test(e.sourceUrl) && <a href={e.sourceUrl} target="_blank" rel="noreferrer" className="text-[12px] text-mut hover:text-ink" title={`Found on ${e.sourceUrl}`}>source</a>}
+          </>
+        )))}
+        {extras.map((r) => row(r.email, <span className="rounded bg-sunk px-1 text-[10px] font-medium tracking-wide text-mut uppercase">typed</span>,
+          <button type="button" className="text-mut hover:text-ink" title="Remove" onClick={() => setRole(r.email, null)}><X className="size-3.5" /></button>))}
+      </div>
+      <div className="flex items-center gap-2">
+        <input className={cx(inputCls, 'flex-1')} value={draft} onChange={(e) => { setDraft(e.target.value); setBad(''); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} placeholder="Add another address, e.g. hr@company.com" />
+        <select className={cx(inputCls, 'w-20 px-2')} value={draftRole} onChange={(e) => setDraftRole(e.target.value)} aria-label="Add as">
+          {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+        </select>
+        <Button onClick={add} disabled={!draft.trim()}>Add</Button>
+      </div>
+      {bad && <span className="text-[12.5px] text-red-700">{bad}</span>}
+      <div className="text-[12.5px] text-mut">
+        {recipients.length
+          ? ROLES.filter((r) => groups[r].length).map((r) => <span key={r} className="mr-3"><b className="font-medium text-ink">{ROLE_LABEL[r]}:</b> {groups[r].join(', ')}</span>)
+          : 'No recipients selected.'}
+        {recipients.length > 0 && !groups.to.length && <span className="text-red-700">Pick at least one To address.</span>}
+      </div>
+    </div>
+  );
+}
+
 function EmailTab({ jobId, state, reload, smtp, active }) {
   const app = state.application;
-  const [to, setTo] = useState(app.recipientEmail || state.recipient.email || '');
+  const [recipients, setRecipients] = useState(() => initialRecipients(app, state.recipient.email));
+  const groups = byRole(recipients);
+  const to = groups.to.join(', ');
   const [subject, setSubject] = useState(app.emailSubject || '');
   const [body, setBody] = useState(app.emailBody || '');
   const [busy, setBusy] = useState('');
@@ -319,24 +422,28 @@ function EmailTab({ jobId, state, reload, smtp, active }) {
   const [armed, setArmed] = useState(false);
   const toast = useToast();
   const lint = lintEmail(body);
-  const unverified = state.recipient.source === 'primary_email' && !state.recipient.verified && to === state.recipient.email;
 
-  const persist = () => api.saveEmail(jobId, { subject, body, recipientEmail: to });
+  const fields = (list) => { const g = byRole(list); return { recipientEmail: g.to.join(', '), recipientCc: g.cc.join(', '), recipientBcc: g.bcc.join(', ') }; };
+  const persist = () => api.saveEmail(jobId, { subject, body, ...fields(recipients) });
+  const changeRecipients = (list) => {
+    setRecipients(list);
+    api.saveEmail(jobId, fields(list)).catch(setError);
+  };
   const generate = async () => {
     setBusy('gen'); setError(null);
     try {
       const r = await api.email(jobId, {});
       setSubject(r.application.emailSubject); setBody(r.application.emailBody);
-      if (!to && r.application.recipientEmail) setTo(r.application.recipientEmail);
+      if (!recipients.length && r.application.recipientEmail) setRecipients(initialRecipients(r.application));
       reload();
     } catch (e) { setError(e); } finally { setBusy(''); }
   };
   // Gmail's web compose window, opened in a new tab (a mailto: link would replace the app in this tab).
-  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(groups.to.join(','))}${groups.cc.length ? `&cc=${encodeURIComponent(groups.cc.join(','))}` : ''}${groups.bcc.length ? `&bcc=${encodeURIComponent(groups.bcc.join(','))}` : ''}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const send = async () => {
     if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 5000); return; }
     setBusy('send'); setError(null); setArmed(false);
-    try { await persist(); await api.sendEmail(jobId); toast(`Sent to ${to}`); reload(); } catch (e) { setError(e); } finally { setBusy(''); }
+    try { await persist(); await api.sendEmail(jobId); toast(`Sent to ${recipients.length} address${recipients.length === 1 ? '' : 'es'}`); reload(); } catch (e) { setError(e); } finally { setBusy(''); }
   };
   const markSent = async () => { await persist(); await api.updateApplication(jobId, { emailSent: true, status: hasApplied(app.status) ? app.status : 'Applied' }); toast('Marked as sent'); reload(); };
 
@@ -344,26 +451,7 @@ function EmailTab({ jobId, state, reload, smtp, active }) {
     <div className="space-y-4 p-5">
       <Button variant="accent" onClick={generate} busy={busy === 'gen'}><Wand2 className="size-4" />{body ? 'Regenerate email' : 'Write email'}</Button>
       <ErrorNote error={error} />
-      <Field label="To">
-        <div className="flex items-center gap-2">
-          <input className={cx(inputCls, 'flex-1')} value={to} onChange={(e) => setTo(e.target.value)} onBlur={persist} placeholder="hr@company.com" />
-          {to && (unverified
-            ? <Pill className="border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300"><AlertTriangle className="size-3.5" />Unverified</Pill>
-            : state.recipient.source && to === state.recipient.email && <Pill className="border-emerald-600/30 text-emerald-700 dark:text-emerald-300"><ShieldCheck className="size-3.5" />{state.recipient.source === 'hr_email' ? 'HR email' : 'Verified'}</Pill>)}
-        </div>
-        {!state.recipient.email && <span className="text-[12.5px] text-mut">No published email for this company. Apply on the job page or add an email in Companies.</span>}
-        {state.emails?.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {state.emails.slice(0, 8).map((e) => (
-              <span key={e.email} className={cx('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[12px]', to === e.email ? 'border-ink bg-sunk' : 'border-line')}>
-                <button type="button" className="hover:underline" onClick={() => { setTo(e.email); api.saveEmail(jobId, { recipientEmail: e.email }); }} title="Send to this address">{e.email}</button>
-                <span className="rounded bg-sunk px-1 text-[10px] font-medium tracking-wide text-mut uppercase">{e.jobId === state.job?.id ? 'job post' : e.kind === 'hr' ? 'HR' : 'general'}</span>
-                {e.sourceUrl && /^https?:/.test(e.sourceUrl) && <a href={e.sourceUrl} target="_blank" rel="noreferrer" className="text-mut hover:text-ink" title={`Found on ${e.sourceUrl}`}>source</a>}
-              </span>
-            ))}
-          </div>
-        )}
-      </Field>
+      <Recipients state={state} recipients={recipients} onChange={changeRecipients} />
       <Field label="Subject"><input className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={persist} /></Field>
       <Field label="Body">
         <textarea className={cx(textareaCls, 'min-h-64')} value={body} onChange={(e) => setBody(e.target.value)} onBlur={persist} />

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluateFitLocal } from '../src/services/fit.js';
+import { isNonPostingUrl } from '../src/services/normalize.js';
 
 const texts = {
   AI: 'LangGraph CrewAI RAG LLM Python Flask Node.js NestJS AWS GCP Docker Kubernetes PostgreSQL MongoDB NLP',
@@ -45,4 +46,13 @@ test('off-stack, non-engineering and headline titles are rejected', () => {
 test('little overlap with the resumes is rejected', () => {
   const r = evaluateFitLocal({ title: 'Senior Software Engineer', techStack: 'Go, gRPC, Cassandra, Terraform, Snowflake, dbt' }, texts);
   assert.equal(r.matchedResume, null);
+});
+
+test('links to LinkedIn Learning, courses and services pages are not postings', () => {
+  assert.equal(isNonPostingUrl('https://www.linkedin.com/learning/topics/devops?trk=x'), true);
+  assert.equal(isNonPostingUrl('https://www.alfateemacademy.com/course/php-programming/'), true);
+  assert.equal(isNonPostingUrl('https://hamzawebdeveloper.com/courses/'), true);
+  assert.equal(isNonPostingUrl('https://www.cortechsols.com/services/data-pipeline-engineering'), true);
+  assert.equal(isNonPostingUrl('https://byte8.biz/careers'), false);
+  assert.equal(isNonPostingUrl('https://updl.org/jobs/mep-design-engineer/'), false);
 });

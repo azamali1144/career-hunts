@@ -65,6 +65,20 @@ export function isSocialJobsUrl(url) {
   return Boolean(h && (/(^|\.)(linkedin\.com|facebook\.com|fb\.com|instagram\.com|indeed\.com|rozee\.pk|glassdoor\.com|mustakbil\.com|google\.com|forms\.gle|twitter\.com|x\.com)$/i.test(h) || isAggregatorHost(h)));
 }
 
+/**
+ * A link that cannot be a job posting of the company: LinkedIn/job boards/social (never scraped),
+ * or a course, learning or services page (training sites and service menus list "DevOps", "PHP").
+ */
+export function isNonPostingUrl(url) {
+  if (!url) return false;
+  if (isSocialJobsUrl(url)) return true;
+  try {
+    return /\/(courses?|learning|services?|training)(\/|$)/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 export function detectWorkMode(location = '') {
   const l = String(location).toLowerCase();
   if (/hybrid/.test(l)) return 'Hybrid';

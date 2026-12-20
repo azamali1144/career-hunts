@@ -6,7 +6,7 @@ import { companies, jobs, scrapeLogs, applications } from '../db/schema.js';
 import { config } from '../config.js';
 import { collectPostings } from './adapters/index.js';
 import { findCareersPage } from './discover.js';
-import { isSocialJobsUrl } from '../services/normalize.js';
+import { isSocialJobsUrl, isNonPostingUrl } from '../services/normalize.js';
 import { jitter, closeBrowser } from './fetcher.js';
 import { upsertJob } from '../services/jobs.js';
 import { findDuplicate } from '../services/dedupe.js';
@@ -79,6 +79,11 @@ async function scrapeCompany(company) {
 
   for (const p of result.postings) {
     if (!p.title) continue;
+    // Links to LinkedIn Learning, course or services pages are not jobs at this company.
+    if (isNonPostingUrl(p.url)) {
+      summary.skipped += 1;
+      continue;
+    }
     // Already have it (here or under another row for the same company), or deleted/applied before.
     const dup = await findDuplicate(company, p.title, p.url);
     if (dup.blocked) {

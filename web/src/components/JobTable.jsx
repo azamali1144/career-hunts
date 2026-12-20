@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { ExternalLink, Wand2, AlertCircle, Trash2, MapPin, ArrowDown, ArrowUp, ArrowUpDown, Globe, FileCheck2, ScrollText, Phone, ShieldCheck, Clock } from 'lucide-react';
+import { ExternalLink, EyeOff, Wand2, AlertCircle, Trash2, MapPin, ArrowDown, ArrowUp, ArrowUpDown, Globe, FileCheck2, ScrollText, Phone, ShieldCheck, Clock } from 'lucide-react';
 
 
 /** Row colour: deleting (red), else a status tint once you've moved past Pending, else new (warm) or plain once opened. */
@@ -66,7 +66,7 @@ export function groupRows(rows, groupOf) {
     .sort((a, b) => LAST.test(a.key) - LAST.test(b.key) || b.rows.length - a.rows.length || a.key.localeCompare(b.key));
 }
 
-export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, loading, groupOf, emptyText, sort, setSort }) {
+export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch, onDelete, onExclude, loading, groupOf, emptyText, sort, setSort }) {
   const [confirmId, setConfirmId] = useState(null);
   const groups = useMemo(() => groupRows(jobs, groupOf), [jobs, groupOf]);
   const allOn = jobs.length > 0 && jobs.every((j) => selected.has(j.id));
@@ -167,6 +167,11 @@ export function JobTable({ jobs, selected, setSelected, onApply, onOpen, onPatch
                     <a href={j.jobUrl} target="_blank" rel="noreferrer" className="inline-flex size-8 items-center justify-center rounded-md text-mut hover:bg-sunk hover:text-ink" aria-label="Open job posting" title="Open job posting">
                       <ExternalLink className="size-4" />
                     </a>
+                  )}
+                  {onExclude && (
+                    <button type="button" onClick={() => onExclude(j)} className="inline-flex size-8 items-center justify-center rounded-md text-mut hover:bg-sunk hover:text-ink" aria-label={`Hide ${j.company} and its jobs`} title={`Hide ${j.company} and all its jobs (undo under "Excluded companies")`}>
+                      <EyeOff className="size-4" />
+                    </button>
                   )}
                   <Button size="sm" variant="solid" onClick={() => onApply(j)}><Wand2 className="size-3.5" />Apply</Button>
                   {onDelete && <span className="inline-flex w-[76px] justify-end">{confirmId === j.id ? (

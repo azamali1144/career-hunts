@@ -67,6 +67,10 @@ export const api = {
   scrapeLogs: () => request('GET', '/api/scrape/logs'),
   schedule: (body) => request('PUT', '/api/scrape/schedule', body),
 
+  exclusions: () => request('GET', '/api/exclusions'),
+  addExclusions: (body) => request('POST', '/api/exclusions', body),
+  removeExclusion: (id) => request('DELETE', `/api/exclusions/${id}`),
+
   settings: () => request('GET', '/api/settings'),
   aiUsage: () => request('GET', '/api/settings/ai-usage'),
   saveProfile: (body) => request('PUT', '/api/settings/profile', body),

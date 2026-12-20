@@ -108,6 +108,19 @@ export const companyEmails = pgTable('company_emails', {
   foundAt: created('found_at'),
 }, (t) => [uniqueIndex('company_emails_uq').on(t.companyId, t.email), index('company_emails_company_idx').on(t.companyId)]);
 
+/**
+ * Companies you never want to see. A rule matches a company by its website domain (subdomains too)
+ * or by its name: "Securiti" hides "Securiti AI" and "Securiti / Veeam Office". Their jobs leave the
+ * feed, counts and syncs; nothing is deleted, so removing the rule brings them back.
+ */
+export const companyExclusions = pgTable('company_exclusions', {
+  id: id(),
+  label: text('label').notNull(),
+  nameKey: text('name_key'),
+  domain: text('domain'),
+  createdAt: created('created_at'),
+}, (t) => [uniqueIndex('company_exclusions_uq').on(sql`coalesce(${t.nameKey}, '')`, sql`coalesce(${t.domain}, '')`)]);
+
 /** The application pipeline, from not yet applied to an outcome. */
 export const PIPELINE_STATUSES = ['Pending', 'Applied', 'Interviewing', 'Technical Test', 'Offer', 'Rejected', 'Ghosted'];
 /** Your own triage labels for a job you haven't applied to (yet). */

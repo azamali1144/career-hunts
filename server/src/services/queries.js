@@ -3,6 +3,7 @@ import { locationConditions } from './locations.js';
 import { cachedMatch } from './match.js';
 import { jobSource, jobHealth } from './jobSource.js';
 import { NOT_APPLIED_STATUSES, SET_ASIDE_STATUSES } from '../db/schema.js';
+import { excludedSql, notExcludedSql } from './exclusions.js';
 
 /**
  * Read model for the job feed: jobs + company + application, flattened.
@@ -57,6 +58,8 @@ export async function queryJobs(query = {}) {
   const params = [];
   const p = (v) => { params.push(v); return `$${params.length}`; };
   if (query.includeInactive !== 'true') where.push('j.is_active');
+  // Companies on your exclusion list never show up, nor do their jobs.
+  where.push(notExcludedSql('c'));
   where.push(...locationConditions(query, p));
   const resume = list(query.resume).filter((x) => ['AI', 'SDE', 'Both'].includes(x));
   if (resume.length) where.push(`j.matched_resume = ANY(${p(resume)})`);
@@ -124,7 +127,7 @@ export async function getJobRow(id) {
 export function kpis(query = {}) {
   const params = [];
   const p = (v) => { params.push(v); return `$${params.length}`; };
-  const where = ['j.is_active', ...locationConditions(query, p)];
+  const where = ['j.is_active', notExcludedSql('c'), ...locationConditions(query, p)];
   return q1(`
     SELECT
       COUNT(*) FILTER (WHERE NOT (${SET_ASIDE}))::int AS total,
@@ -147,6 +150,8 @@ export async function queryCompanies(query = {}) {
   const params = [];
   const p = (v) => { params.push(v); return `$${params.length}`; };
   where.push(...locationConditions(query, p));
+  // excluded=only lists the companies your exclusion list hides; otherwise they are left out.
+  where.push(query.excluded === 'only' ? excludedSql('c') : notExcludedSql('c'));
   if (query.status === 'unchecked') where.push('c.scrape_status IS NULL');
   else if (query.status) where.push(`c.scrape_status = ${p(query.status)}`);
   if (query.careers === 'yes') where.push('c.careers_url IS NOT NULL');

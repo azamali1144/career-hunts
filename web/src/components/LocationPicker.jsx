@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MapPin, ChevronDown, ChevronRight, Check } from 'lucide-react';
 import { cx, inputCls } from './ui.jsx';
-import { NONE, locLabel, findNode } from '../lib/location.js';
+import { NONE, locLabel, findNode, withOpenings } from '../lib/location.js';
 
 const same = (a = {}, b = {}) => ['country', 'city', 'area'].every((k) => (a[k] || '') === (b[k] || ''));
 
@@ -31,11 +31,16 @@ function Row({ depth, name, node, sel, value, onPick, expanded, onToggle }) {
   );
 }
 
+const EMPTY_KEY = 'ch-location-show-empty';
 const cityKey = (country, city) => `${country ?? NONE}|${city ?? NONE}`;
 
 /** Country > city > area switcher with counts. The choice filters every view. */
-export function LocationPicker({ tree, sel, setSel }) {
+export function LocationPicker({ tree: fullTree, sel, setSel }) {
   const [open, setOpen] = useState(false);
+  // Off by default: only places with at least one open role are listed.
+  const [showEmpty, setShowEmpty] = useState(() => localStorage.getItem(EMPTY_KEY) === '1');
+  useEffect(() => { localStorage.setItem(EMPTY_KEY, showEmpty ? '1' : '0'); }, [showEmpty]);
+  const tree = showEmpty ? fullTree : withOpenings(fullTree, sel);
   const [find, setFind] = useState('');
   const [expanded, setExpanded] = useState(() => new Set());
   const ref = useRef(null);
@@ -52,7 +57,7 @@ export function LocationPicker({ tree, sel, setSel }) {
 
   const pick = (v) => { setSel(v); setOpen(false); setFind(''); };
   const toggle = (k) => setExpanded((e) => { const n = new Set(e); n.has(k) ? n.delete(k) : n.add(k); return n; });
-  const node = findNode(tree, sel);
+  const node = findNode(fullTree, sel);
   const crumbs = [sel.country, sel.city, sel.area].filter(Boolean);
   const q = find.trim().toLowerCase();
   const hit = (v) => !q || String(v || '').toLowerCase().includes(q);
@@ -118,7 +123,11 @@ export function LocationPicker({ tree, sel, setSel }) {
               </div>
             </>
           )}
-          <p className="border-t border-line px-2 pt-2 pb-1 text-[12px] text-mut">To add a city, area or country, import its company list under Companies → Import list.</p>
+          <label className="flex items-center gap-2 border-t border-line px-2 pt-2 text-[12.5px]">
+            <input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} className="size-4 accent-acc" />
+            Show places with no open roles
+          </label>
+          <p className="px-2 pt-1 pb-1 text-[12px] text-mut">To add a city, area or country, import its company list under Companies → Import list.</p>
         </div>
       )}
     </div>
@@ -126,7 +135,8 @@ export function LocationPicker({ tree, sel, setSel }) {
 }
 
 /** The places one level below the selection (cities of a country, areas of a city), as clickable cards. */
-export function PlaceStrip({ tree, sel, setSel, minItems = 1 }) {
+export function PlaceStrip({ tree: fullTree, sel, setSel, minItems = 1, openingsOnly = false }) {
+  const tree = openingsOnly ? withOpenings(fullTree, sel) : fullTree;
   const node = findNode(tree, sel);
   if (!node || sel.area) return null;
   let items;

@@ -127,7 +127,7 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
 
   return (
     <div className="space-y-4">
-      <PlaceStrip tree={tree} sel={loc} setSel={setLoc} minItems={2} />
+      <PlaceStrip tree={tree} sel={loc} setSel={setLoc} minItems={2} openingsOnly />
       <KpiBar kpis={kpis} active={kpiFilter.key} onPick={(key, filter) => setKpiFilter({ key, filter })} />
       <Filters filters={filters} setFilters={setFilters} sort={sort} setSort={setSort} count={jobs.length} />
       <div className="flex min-h-9 flex-wrap items-center gap-2">

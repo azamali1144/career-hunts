@@ -54,3 +54,26 @@ export function findNode(tree, sel = {}) {
   if (!ci || !sel.area) return ci || null;
   return ci.areas.find((a) => eq(a.area, sel.area)) || null;
 }
+
+const eqPlace = (a, b) => (b === NONE ? a == null : String(a || '').toLowerCase() === String(b || '').toLowerCase());
+
+/**
+ * The tree with only the places that have at least one open role. Counts are untouched.
+ * The selected country, city and area always stay, so the current choice never vanishes.
+ */
+export function withOpenings(tree, sel = {}) {
+  if (!tree) return tree;
+  const isSel = (key, v, parentsSel) => parentsSel && sel[key] != null && eqPlace(v, sel[key]);
+  return {
+    ...tree,
+    countries: tree.countries.flatMap((co) => {
+      const coSel = isSel('country', co.country, true);
+      const cities = co.cities.flatMap((ci) => {
+        const ciSel = isSel('city', ci.city, coSel);
+        const areas = ci.areas.filter((a) => a.jobs > 0 || isSel('area', a.area, ciSel));
+        return ci.jobs > 0 || ciSel ? [{ ...ci, areas }] : [];
+      });
+      return co.jobs > 0 || coSel ? [{ ...co, cities }] : [];
+    }),
+  };
+}

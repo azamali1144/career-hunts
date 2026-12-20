@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Plus, Upload, Pencil, RefreshCw, ExternalLink, Lock, LockOpen, Search, ShieldCheck, AlertTriangle, MapPin, Globe, Phone } from 'lucide-react';
+import { EyeOff, Plus, Upload, Pencil, RefreshCw, ExternalLink, Lock, LockOpen, Search, ShieldCheck, AlertTriangle, MapPin, Globe, Phone } from 'lucide-react';
 import { PlaceStrip } from './LocationPicker.jsx';
 import { ImportCompanies } from './ImportCompanies.jsx';
 import { groupRows } from './JobTable.jsx';
@@ -50,6 +50,10 @@ function CompanyForm({ company, loc, onClose, onSaved }) {
     const body = { name: f.name, website: f.website || null, careersUrl: f.careersUrl || null, hrEmail: f.hrEmail || null, primaryEmail: f.primaryEmail || null, phone: f.phone || null, emailVerified: f.emailVerified, category: f.category || null, address: f.address || null, country: f.country || null, city: f.city || null, area: f.area || null };
     try { company?.id ? await api.updateCompany(company.id, body) : await api.addCompany(body); onSaved(); } catch (e) { setError(e); } finally { setBusy(false); }
   };
+  const exclude = async () => {
+    setBusy('exclude'); setError(null);
+    try { await api.addExclusions({ companyIds: [company.id] }); onSaved(`Excluded ${company.name}. Undo under Job Feed > Excluded companies.`); } catch (e) { setError(e); setBusy(false); }
+  };
   const stats = company?.id && [
     ['Matching roles', company.jobCount ?? 0],
     ['Careers page', company.careersUrl ? (STATUS[company.scrapeStatus]?.label || 'Not checked') : 'None'],
@@ -57,7 +61,8 @@ function CompanyForm({ company, loc, onClose, onSaved }) {
   ];
   return (
     <Drawer open onClose={onClose} title={company?.id ? company.name : 'Add company'} subtitle={company?.id ? [company.category, [company.area, company.city, company.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ') : 'Only add details the company publishes.'} width="max-w-3xl"
-      footer={<div className="flex gap-2"><Button variant="solid" onClick={save} busy={busy} disabled={!f.name.trim()}>Save changes</Button><Button variant="ghost" onClick={onClose}>Cancel</Button></div>}>
+      footer={<div className="flex gap-2"><Button variant="solid" onClick={save} busy={busy === true} disabled={!f.name.trim()}>Save changes</Button><Button variant="ghost" onClick={onClose}>Cancel</Button>
+        {company?.id && <Button variant="ghost" className="ml-auto" onClick={exclude} busy={busy === 'exclude'} title="Hide this company and its jobs everywhere (undo under Job Feed > Excluded companies)"><EyeOff className="size-4" />Exclude company</Button>}</div>}>
       <div className="space-y-4 p-5">
         <ErrorNote error={error} />
         {stats && (
@@ -243,7 +248,7 @@ export function CompaniesView({ loc, setLoc, tree, bump, reloadKey, onFilterJobs
           }}
         />
       )}
-      {edit && <CompanyForm company={edit} loc={loc} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); toast('Saved'); load(); bump?.(); }} />}
+      {edit && <CompanyForm company={edit} loc={loc} onClose={() => setEdit(null)} onSaved={(msg) => { setEdit(null); toast(typeof msg === 'string' ? msg : 'Saved'); load(); bump?.(); }} />}
     </div>
   );
 }

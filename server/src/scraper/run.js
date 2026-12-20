@@ -11,6 +11,7 @@ import { jitter, closeBrowser } from './fetcher.js';
 import { upsertJob } from '../services/jobs.js';
 import { findDuplicate } from '../services/dedupe.js';
 import { evaluateFit } from '../services/fit.js';
+import { notExcludedSql } from '../services/exclusions.js';
 import { extractSkills } from '../services/keywords.js';
 
 export const scrapeEvents = new EventEmitter();
@@ -169,6 +170,8 @@ export async function runScrape({ trigger = 'manual', companyIds = null, locatio
     : and(
       or(isNotNull(companies.careersUrl), and(isNotNull(companies.website), due)),
       or(isNull(companies.relevance), ne(companies.relevance, 'Non-IT')),
+      // Companies on your exclusion list are not synced.
+      sql.raw(notExcludedSql('"companies"')),
       locationWhere(location),
     );
   // Claim the run before the first await so two clicks can't start two syncs.

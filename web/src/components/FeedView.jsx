@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCheck, Download, Eye, Send, Trash2, Filter, Ban } from 'lucide-react';
+import { CheckCheck, Download, Eye, EyeOff, Send, Trash2, Filter, Ban } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { KpiBar } from './KpiBar.jsx';
 import { PlaceStrip } from './LocationPicker.jsx';
 import { Filters } from './Filters.jsx';
 import { JobTable } from './JobTable.jsx';
+import { ExclusionsDrawer } from './ExclusionsDrawer.jsx';
 import { Button, ErrorNote, cx } from './ui.jsx';
 import { useToast } from '../lib/useToast.jsx';
 import { locParams, locLabel, groupKey } from '../lib/location.js';
@@ -12,7 +13,7 @@ import { hasApplied } from '../lib/constants.js';
 
 const ISSUE_NAME = { aggregator: 'aggregator ads (e.g. Jobz.pk)', listing: 'search/category pages', 'site-down': 'company website down', 'no-link': 'no posting link' };
 
-export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onApply, onOpen }) {
+export function FeedView({ loc, setLoc, tree, bump, preset, reloadKey, changed, onApply, onOpen }) {
   const [filters, setFilters] = useState({});
   const [kpiFilter, setKpiFilter] = useState({ key: null, filter: {} });
   const [sort, setSort] = useState('newest');
@@ -24,6 +25,10 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
   const [recheck, setRecheck] = useState(null);
   const [busy, setBusy] = useState('');
   const [health, setHealth] = useState(null);
+  const [exclOpen, setExclOpen] = useState(false);
+  const [exclCount, setExclCount] = useState(0);
+  const countExclusions = useCallback(() => api.exclusions().then((r) => setExclCount(r.length)).catch(() => {}), []);
+  useEffect(() => { countExclusions(); }, [countExclusions]);
   const [grouped, setGrouped] = useState(() => localStorage.getItem('ch-group') !== 'off');
   useEffect(() => { localStorage.setItem('ch-group', grouped ? 'on' : 'off'); }, [grouped]);
   const canGroup = !loc?.area;
@@ -97,6 +102,18 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
     }
   };
 
+  // Hide a company (and every listing of it) from now on. Undo from "Excluded companies".
+  const exclude = async (job) => {
+    const before = jobs;
+    setJobs((xs) => xs.filter((x) => x.companyId !== job.companyId));
+    try {
+      await api.addExclusions({ companyIds: [job.companyId] });
+      toast(`Hid ${job.company} and its jobs. Undo under "Excluded companies".`);
+      countExclusions();
+      bump?.();
+    } catch (e) { toast(e.message, 'error'); setJobs(before); }
+  };
+
   const bulkDelete = async () => {
     const ids = [...selected];
     try {
@@ -153,6 +170,7 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
                 <Ban className="size-4" />Can't apply ({health?.total ?? 0})
               </Button>
             )}
+            <Button size="sm" variant="ghost" onClick={() => setExclOpen(true)} title="Companies whose jobs you never want to see"><EyeOff className="size-4" />Excluded companies{exclCount ? ` (${exclCount})` : ''}</Button>
             <Button size="sm" variant="ghost" onClick={() => runRecheck(false)} busy={busy === 'recheck'} title="Find roles that don't match your resumes"><Filter className="size-4" />Re-check feed</Button>
           </>
         )}
@@ -170,6 +188,7 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
         </div>
       )}
       <ErrorNote error={error} />
+      <ExclusionsDrawer open={exclOpen} onClose={() => setExclOpen(false)} onChanged={() => { countExclusions(); bump?.(); }} />
       {filters.health === 'issues' && health && (
         <div className="mb-3 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-900 dark:text-amber-200">
           <b>{health.total} job{health.total === 1 ? '' : 's'} you probably can't apply to from their link</b>
@@ -183,6 +202,7 @@ export function FeedView({ loc, setLoc, tree, preset, reloadKey, changed, onAppl
         groupOf={canGroup && grouped ? (j) => groupKey(loc, j) : null}
         emptyText={kpis && !kpis.total && Object.keys(where).length ? `No matching roles in ${locLabel(loc)} yet. Press Sync Now to read the careers pages there.` : null}
         onDelete={remove}
+        onExclude={exclude}
         jobs={jobs}
         loading={loading}
         selected={selected}

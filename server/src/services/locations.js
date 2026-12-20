@@ -1,5 +1,6 @@
 import { AGGREGATOR_HOSTS } from './normalize.js';
 import { q } from '../db/client.js';
+import { notExcludedSql } from './exclusions.js';
 
 /** Location the bundled Gulberg import files belong to. */
 export const SEED_LOCATION = { country: 'Pakistan', city: 'Islamabad', area: 'Gulberg' };
@@ -119,6 +120,7 @@ export async function locationTree() {
       COUNT(j.id)::int AS jobs,
       COUNT(j.id) FILTER (WHERE j.is_new)::int AS "newJobs"
     FROM companies c LEFT JOIN jobs j ON j.company_id = c.id AND j.is_active
+    WHERE ${notExcludedSql('c')}
     GROUP BY c.country, c.city, c.area`);
   const keys = ['companies', 'withCareers', 'unsynced', 'onLinkedIn', 'jobs', 'newJobs'];
   const blank = () => Object.fromEntries(keys.map((k) => [k, 0]));

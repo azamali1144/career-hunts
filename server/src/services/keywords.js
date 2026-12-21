@@ -168,3 +168,15 @@ export const skillDomain = (name) => SKILLS.find((s) => s.name === name)?.domain
 const PRACTICES = new Set(['Team Leadership', 'Agile', 'Testing', 'Security', 'SaaS', 'System Design', 'Database Optimization']);
 /** Tech skills first, soft/practice skills last (reads better in "mostly with X, Y and Z"). */
 export const techFirst = (skills) => [...skills].sort((a, b) => Number(PRACTICES.has(a)) - Number(PRACTICES.has(b)));
+
+/** How many times a canonical skill (any of its spellings) appears in `text`. */
+export function countSkill(skillName, text = '') {
+  const s = compiled.find((x) => x.name === skillName);
+  if (!s || !text) return 0;
+  let n = 0;
+  for (const alias of s.aliases) {
+    const re = new RegExp(`(?<![A-Za-z0-9.#+])${escapeRe(alias)}(?![A-Za-z0-9#+])`, s.strict.includes(alias) ? 'g' : 'gi');
+    n += (String(text).match(re) || []).length;
+  }
+  return n;
+}

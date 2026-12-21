@@ -1,11 +1,12 @@
-import { extractSkills, literalSpelling, techFirst } from '../services/keywords.js';
 import { claudeJson, withFallback } from '../services/ai.js';
 import { resumeToText, jobText } from './tailor.js';
+import { rankJobSkills, jobEcosystems, lineRelevance, matchedFocus, focusLine } from './jdFocus.js';
 import { joinList, lowerFirst, titleCase, yearsOfExperience, findBannedWords } from './text.js';
 
 /** Best achievement bullets for this job: relevant skills first, then ones with numbers. */
 export function pickAchievements(resume, job, n = 3) {
-  const jdSkills = extractSkills(jobText(job));
+  const ranked = rankJobSkills(job);
+  const ecos = jobEcosystems(ranked);
   const out = [];
   for (const s of resume.sections) {
     if (s.type !== 'experience') continue;
@@ -13,9 +14,9 @@ export function pickAchievements(resume, job, n = 3) {
       for (const b of e.blocks) {
         if (b.type !== 'bullets') continue;
         for (const text of b.items) {
-          const hits = extractSkills(text).filter((k) => jdSkills.includes(k));
-          const score = hits.length * 10 + (/\d+%|\d+[kKmM]\+?|\bmillions?\b/.test(text) ? 4 : 0) + (text.length < 220 ? 1 : 0);
-          out.push({ org: e.org?.split(',')[0], text, hits, score });
+          const rel = lineRelevance(text, ranked, ecos);
+          const score = rel.score + (/\d+%|\d+[kKmM]\+?|\bmillions?\b/.test(text) ? 4 : 0) + (text.length < 220 ? 1 : 0);
+          out.push({ org: e.org?.split(',')[0], text, hits: rel.hits, offStack: rel.offStack, score });
         }
       }
     }
@@ -63,9 +64,7 @@ export function shortBullet(t, max = 28) {
  */
 export function coverLetterLocal(resume, job, applicantName, profile = {}, accepted = []) {
   const text = resumeToText(resume);
-  const jd = jobText(job);
-  const have = new Set(extractSkills(text));
-  const matched = techFirst(extractSkills(jd).filter((s) => have.has(s))).map((s) => literalSpelling(s, jd) || s);
+  const matched = matchedFocus(text, job).map((x) => x.term);
   const seen = new Set(matched.map((x) => x.toLowerCase()));
   const extra = accepted.filter((k) => !seen.has(k.toLowerCase()));
   const years = yearsOfExperience(text);
@@ -105,9 +104,10 @@ Structure, with a blank line between parts:
 3. The line "A few results that are relevant to this role:" followed by exactly 3 lines, each starting with "• ", each one concrete achievement from the resume that matches the job, at most 25 words, keeping its real numbers.
 4. A closing of two or three short sentences: the wish to discuss how they can contribute to <Company>, "I am available to travel or relocate if the role requires it.", and thanks.
 5. "Sincerely," then the candidate's name, then "Enclosure", each on its own line.
+Lead with what the job is about: <focus> lists the job's key skills, most important first. Name the job's main stack first in the career paragraph, and pick results that use it; never lead with, or pick results built on, a stack the job doesn't ask for (e.g. PHP or Node.js work for a Python role) while results in the main stack exist. If the posting has no description, infer the requirements from the job title.
 Rules: never invent experience, employers, numbers or skills; only use the resume and the confirmed skills. Confirmed skills are skills the candidate confirmed they have although the resume doesn't list them: mention each of them once, naturally, in the career paragraph, without tying them to a specific employer, project or number. Avoid these words unless quoting the resume: delve, testament, thrilled, esteemed, synergy, leverage, passionate, cutting-edge, robust, seamless. No markdown.`,
     }],
-    user: `<job>\nCompany: ${job.companyName}\nTitle: ${job.title}\n${jobText(job).slice(0, 8000)}\n</job>\n<resume>\n${resumeText}\n</resume>\nCandidate name: ${name}\nCurrent role: ${pos.role || 'see resume'}\nCurrent employer: ${pos.company || 'see resume'}\nConfirmed skills: ${accepted.join(', ') || 'none'}`,
+    user: `<job>\nCompany: ${job.companyName}\nTitle: ${job.title}\n${jobText(job).slice(0, 8000)}\n</job>\n<focus>${focusLine(job)}</focus>\n<resume>\n${resumeText}\n</resume>\nCandidate name: ${name}\nCurrent role: ${pos.role || 'see resume'}\nCurrent employer: ${pos.company || 'see resume'}\nConfirmed skills: ${accepted.join(', ') || 'none'}`,
     schema: CL_SCHEMA,
     maxTokens: 6000,
   });

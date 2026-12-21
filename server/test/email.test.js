@@ -38,3 +38,43 @@ test('shortRole keeps only the role for subjects', async () => {
   assert.equal(shortRole('Full Stack Developer at Emumba', 'Emumba Pvt Ltd'), 'Full Stack Developer');
   assert.equal(shortRole('Backend Engineer', 'Initech'), 'Backend Engineer');
 });
+
+const mixed = {
+  name: 'MUHAMMAD AZAM', headlines: ['SOFTWARE ENGINEER'], contact: [],
+  sections: [
+    { title: 'SUMMARY', type: 'paragraph', paragraphs: ['Engineer with 10+ years of experience in Python, Node.js, PHP, Docker, Agile and testing.'] },
+    { title: 'EXPERIENCE', type: 'experience', entries: [
+      { org: 'Mobinspire, Islamabad', dates: '2016 – 2019', role: 'Lead', blocks: [{ type: 'bullets', items: [
+        'Migrated a PHP monolith to a scalable Node.js-based microservices architecture on AWS and transitioned from MySQL to MongoDB, cutting costs by 40%.',
+      ] }] },
+      { org: 'AladdinB2B, Dubai', dates: '2022 – Present', role: 'Engineer', blocks: [{ type: 'bullets', items: [
+        'Built Python FastAPI services and REST APIs for supplier search.',
+      ] }] },
+    ] },
+  ],
+};
+
+test('email leads with the stack in the job title, not a competing one', async () => {
+  const job = { title: 'Senior Software Engineer - Python', companyName: 'Convo', jobDescriptionRaw: `${'We build voice products. '.repeat(6)}\nRequirements:\n- Python, microservices and REST APIs\n- Docker, Agile, testing\n- Experience with AWS` };
+  const { body } = emailLocal(mixed, job, 'Muhammad Azam');
+  assert.match(body, /mostly with Python/);
+  assert.match(body, /At AladdinB2B, I built Python FastAPI services/);
+  assert.doesNotMatch(body, /PHP|Node\.js/);
+  assert.deepEqual(lintEmail(body), []);
+});
+
+test('with no description the title decides the stack', async () => {
+  const { rankJobSkills } = await import('../src/studio/jdFocus.js');
+  const ranked = rankJobSkills({ title: 'Python Developer' }).map((x) => x.skill);
+  assert.equal(ranked[0], 'Python');
+  assert.ok(ranked.includes('Django'));
+  const { body } = emailLocal(mixed, { title: 'Python Developer', companyName: 'Initech' }, 'Muhammad Azam');
+  assert.match(body, /mostly with Python/);
+  assert.doesNotMatch(body, /PHP|Node\.js|I saw in your posting/);
+});
+
+test('a PHP role still gets the PHP project', async () => {
+  const { body } = emailLocal(mixed, { title: 'Senior PHP Developer', companyName: 'Initech' }, 'Muhammad Azam');
+  assert.match(body, /mostly with PHP/);
+  assert.match(body, /Mobinspire/);
+});

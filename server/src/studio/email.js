@@ -1,10 +1,12 @@
-import { extractSkills, literalSpelling, techFirst } from '../services/keywords.js';
+import { rankJobSkills, matchedFocus, hasDescription, focusLine } from './jdFocus.js';
 import { claudeJson, withFallback } from '../services/ai.js';
 import { resumeToText, jobText } from './tailor.js';
 import { pickAchievements } from './coverLetter.js';
 import { joinList, lowerFirst, titleCase, wordCount, yearsOfExperience, findBannedWords, shortRole } from './text.js';
 
 export const EMAIL_MAX_WORDS = 110;
+
+const PRACTICE_SKILLS = new Set(['Team Leadership', 'Agile', 'Testing', 'Security', 'SaaS', 'System Design', 'Database Optimization']);
 
 /** Checks the spec's tone rules. Returns a list of problems (empty = ok). */
 export function lintEmail(body) {
@@ -28,20 +30,26 @@ function shortClause(text, maxWords = 18) {
 
 export function emailLocal(resume, job, applicantName) {
   const text = resumeToText(resume);
-  const jd = jobText(job);
-  const have = new Set(extractSkills(text));
-  const matched = techFirst(extractSkills(jd).filter((s) => have.has(s))).map((s) => literalSpelling(s, jd) || s);
+  const ranked = rankJobSkills(job);
+  const focus = matchedFocus(text, job, ranked);
+  const tech = focus.filter((x) => !PRACTICE_SKILLS.has(x.skill));
+  const lead = (tech.length ? tech : focus).map((x) => x.term);
   const years = yearsOfExperience(text) || 'several';
   const name = applicantName || titleCase(resume.name);
-  const [top] = pickAchievements(resume, job, 1);
   const company = job.companyName || 'your';
+  const posted = hasDescription(job);
+
+  // Only use an achievement that shows the job's main stack and isn't mostly about a competing one.
+  const core = new Set(focus.slice(0, 3).map((x) => x.skill));
+  const [top] = pickAchievements(resume, job, 5).filter((a) => a.score > 0 && a.hits.some((h) => core.has(h)));
 
   const role = shortRole(job.title, job.companyName);
   const subject = `Application for ${role} - ${name}`;
-  const p1 = `I'm applying for the ${role} role at ${job.companyName || 'your company'}. I have ${years} years of experience building software${matched.length ? `, mostly with ${joinList(matched.slice(0, 3))}` : ''}.`;
+  const p1 = `I'm applying for the ${role} role at ${job.companyName || 'your company'}. I have ${years} years of experience building software${lead.length ? `, mostly with ${joinList(lead.slice(0, 3))}` : ''}.`;
+  const more = lead.slice(3, 6);
   const p2 = [
-    matched.length > 3 ? `I also work with ${joinList(matched.slice(3, 6))}, which I saw in your posting.` : `I have shipped and run production systems end to end.`,
-    top ? `At ${top.org}, I ${shortClause(top.text)}.` : null,
+    more.length ? `I also work with ${joinList(more)}, which ${posted ? 'I saw in your posting' : 'this role needs'}.` : null,
+    top ? `At ${top.org}, I ${shortClause(top.text)}.` : lead.length ? `I have built and run production ${joinList(lead.slice(0, 2))} systems end to end.` : `I have shipped and run production systems end to end.`,
   ].filter(Boolean).join(' ');
   const p3 = `My resume and cover letter are attached. I'm happy to have a quick chat whenever it suits you.`;
   const body = [`Hi ${company === 'your' ? 'there' : `${company} team`},`, p1, p2, p3, `Thanks,\n${name}`].join('\n\n');
@@ -64,12 +72,15 @@ Rules:
 - Very simple, clear, everyday English. Sound like a real person. No corporate buzzwords.
 - Never use: delve, testament, thrilled, esteemed, synergy, leverage, passionate, excited, cutting-edge, robust, seamless, "I hope this email finds you well".
 - Under ${EMAIL_MAX_WORDS - 10} words in the body (excluding greeting and sign-off). Exactly 3 short paragraphs between "Hi <Company> team," and "Thanks,\\n<Name>".
-  1. The exact role title and years of relevant experience.
-  2. Two crisp sentences on the most relevant stack or project match. Only facts from the resume.
+  1. The exact role title and years of relevant experience, naming the job's main requirements first (see <focus>).
+  2. Two crisp sentences on the resume project or work that best matches the job's main requirements. Only facts from the resume.
+- Lead with what the job is about. <focus> lists the job's key skills, most important first (the job title's stack comes first). If the title names a language or framework (e.g. "Python"), the email must open with the candidate's experience in it and the project you pick must use it.
+- Never lead with, or pick a project built on, a stack the job doesn't ask for (e.g. a PHP or Node.js project for a Python role). If the resume has no project in the main stack, say the candidate works with it, without inventing a project.
+- If the posting has no description, work out the likely requirements from the job title.
   3. Say the tailored resume and cover letter are attached, and that you are available for a quick chat.
 - Subject: "Application for <Role> - <Name>". Use the short role given as Role (no team, location or company in it).`,
     }],
-    user: `<job>\nCompany: ${job.companyName}\nTitle: ${job.title}\nRole: ${shortRole(job.title, job.companyName)}\n${jobText(job).slice(0, 6000)}\n</job>\n<resume>\n${resumeToText(resume)}\n</resume>\nName: ${applicantName || titleCase(resume.name)}`,
+    user: `<job>\nCompany: ${job.companyName}\nTitle: ${job.title}\nRole: ${shortRole(job.title, job.companyName)}\n${hasDescription(job) ? jobText(job).slice(0, 6000) : '(no job description; infer the requirements from the title)'}\n</job>\n<focus>${focusLine(job)}</focus>\n<resume>\n${resumeToText(resume)}\n</resume>\nName: ${applicantName || titleCase(resume.name)}`,
     schema: EMAIL_SCHEMA,
     maxTokens: 3000,
   });

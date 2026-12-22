@@ -71,13 +71,13 @@ an ATS-tailored resume, a cover letter and a short outreach email.
 - De-duplication on `company_id + normalised title + job_url`. New roles are inserted with `is_new = true`. Roles that disappear from a structured ATS feed are marked inactive. A failed fetch is recorded as an error, never as "no roles".
 - Every new role is scored against both resumes: `matched_resume` (AI / SDE / Both), `fit_score` (Strong / Good / Partial) and a short `fit_reasoning` with caveats (pay, location, seniority, stack gaps). Junior, intern, QA-only and non-engineering roles are skipped.
 
-**No made-up experience.** The tailoring engine only reorders what is already on your resume, adds a
-"Key skills for this role" line built from skills the resume already lists, and writes the job's spelling of a skill
-only when the resume has the same skill under a different spelling (for example `NodeJS` vs `Node.js`). Bullet
-wording is never changed. When Claude is enabled its output is checked, and any summary that names a skill not on
-the resume is rejected. The one exception is a missing JD keyword that **you** accept in the Apply drawer: you are
-saying you have that skill, so it goes on the "Key skills for this role" line (and may be named in the summary and
-the cover letter), but it is never attached to an employer, project or number. Rejected keywords stay off.
+**No made-up achievements.** The tailoring engine reorders what is already on your resume and writes the job's
+keywords (matched, re-worded, and the missing ones you accept) into two places: the skills section (a "Key skills for
+this role" line, plus the matching skill group for accepted ones) and a "Technologies:" line under Professional
+Experience. Each keyword goes on the role or project that already shows it; if none does, on the role where your
+other base resume shows it; if neither does, on your current role, and the Apply drawer names those keywords so you
+can check them. Bullet wording is never changed and no achievement or number is ever added. When Claude is enabled its
+output is checked, and any summary that names a skill not on the resume is rejected. Rejected keywords stay off.
 Accept only skills you really have.
 
 ---

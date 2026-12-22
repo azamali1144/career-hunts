@@ -47,7 +47,7 @@ test('accepted keywords go on the key skills line and lift the score; rejected o
   assert.deepEqual(r.ats.keywords.missing, []);
   assert.ok(r.ats.after.score > r.ats.before.score);
   const bullets = r.resume.sections.find((s) => s.type === 'experience').entries[0].blocks[0].items;
-  assert.ok(bullets.every((b) => !b.includes('Kubernetes')), 'experience bullets are never changed');
+  assert.ok(bullets.every((b) => !b.includes('Kubernetes')), 'bullet wording is never changed');
   const all = await tailorResume(base, jobK, { accepted: ['Kubernetes', 'Terraform'] });
   assert.equal(all.ats.after.score, 100);
 });
@@ -77,4 +77,39 @@ test('the local cover letter is short and precise', async () => {
   const long = 'Designed and implemented a scalable microservices architecture for a high-volume streaming platform, improving throughput by 40% across all regions, and reducing infrastructure cost by 25% while keeping latency under 100ms for millions of users every day.';
   const b = shortBullet(long);
   assert.ok((b.match(/\S+/g) || []).length <= 28 && b.endsWith('.'));
+});
+
+test('keywords land under the role that shows them, then the other resume\'s role, then the current role', () => {
+  const b = structuredClone(base);
+  b.sections[2].entries.push({ org: 'Globex, Lahore', dates: '2016 – 2020', role: 'Developer', blocks: [
+    { type: 'label', role: 'project', text: 'Shop' },
+    { type: 'para', role: 'tech', text: 'Technologies: Node.js, Redis, and Git.' },
+    { type: 'bullets', items: ['Ran the shop.'] },
+  ] });
+  const otherBase = { sections: [{ title: 'EXPERIENCE', type: 'experience', entries: [{ org: 'Globex', dates: '2016 – 2020', blocks: [{ type: 'bullets', items: ['Trained models with Pandas.'] }] }] }] };
+  const j = { ...job, techStack: 'NodeJS, AWS, Kubernetes, Pandas, Terraform' };
+  const { resume, notes } = tailorLocal(b, j, { accepted: ['Kubernetes', 'Pandas'], otherBase });
+  const [acme, globex] = resume.sections.find((s) => s.type === 'experience').entries;
+  assert.equal(acme.blocks.at(-1).text, 'Technologies: NodeJS, AWS, Kubernetes');
+  assert.equal(globex.blocks[1].text, 'Technologies: NodeJS, Redis, Git, Pandas.');
+  assert.match(notes[0], /mentions Kubernetes, so it is listed under Acme/);
+  assert.ok(!resumeToText(resume).includes('Terraform'));
+  assert.deepEqual(resume.sections.find((s) => s.type === 'skills').groups[0].items, ['NodeJS', 'AWS', 'Pandas', 'Kubernetes']);
+});
+
+test('accepted keywords join the skills group they belong to', async () => {
+  const { placeInSkillGroups } = await import('../src/studio/placeKeywords.js');
+  const groups = [{ label: 'Agentic AI & LLMs', items: ['RAG'] }, { label: 'Data Science & ML', items: ['NLP', 'Ast etc'] }];
+  placeInSkillGroups(groups, [{ term: 'PyTorch', skill: 'PyTorch' }, { term: 'GenAI', skill: 'Generative AI' }, { term: 'Foo', skill: null }]);
+  assert.deepEqual(groups.map((g) => g.items), [['RAG', 'GenAI'], ['NLP', 'PyTorch', 'Ast etc']]);
+});
+
+test('a related product or A/B testing is not swapped for, or counted as, the keyword', () => {
+  const b = structuredClone(base);
+  b.sections[2].entries[0].blocks.push({ type: 'para', role: 'tech', text: 'Technologies: AWS, EKS' });
+  b.sections[2].entries.push({ org: 'Globex', dates: '2016 – 2020', role: 'Developer', blocks: [{ type: 'bullets', items: ['Improved A/B testing.'] }] });
+  const { resume } = tailorLocal(b, { title: 'Data Scientist', techStack: 'Kubernetes, Testing, Data Scientist' }, { accepted: ['Testing', 'Data Scientist'] });
+  const [acme, globex] = resume.sections.find((s) => s.type === 'experience').entries;
+  assert.equal(acme.blocks.at(-1).text, 'Technologies: AWS, EKS, Kubernetes, Data Science, Testing');
+  assert.equal(globex.blocks.length, 1);
 });

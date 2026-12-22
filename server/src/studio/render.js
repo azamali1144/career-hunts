@@ -46,9 +46,13 @@ export function resumeStyle(resume) {
 }
 
 /** A pdfkit document whose output is collected in memory; `done` resolves to the PDF bytes. */
-function newPdf(title, style) {
+function newPdf(title, style, scale = 1) {
   const doc = new PDFDocument({ autoFirstPage: false, info: { Title: title, Producer: 'career-hunts' } });
   for (const [k, f] of Object.entries(style.fonts)) doc.registerFont(k, f);
+  if (scale !== 1) {
+    const setSize = doc.fontSize.bind(doc);
+    doc.fontSize = (n) => setSize(n * scale);
+  }
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
   const done = new Promise((resolve, reject) => { doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); });
@@ -162,15 +166,17 @@ const ensureSpace = (doc, need, newPage) => { if (doc.y + need > doc.page.maxY()
 
 /* ------------------------------------------------------------------ modern */
 
-async function renderModern(resume) {
+async function renderModern(resume, scale = 1) {
   const st = STYLES.modern;
-  const { doc, done } = newPdf(`${resume.name} - Resume`, st);
+  const { doc, done } = newPdf(`${resume.name} - Resume`, st, scale);
   const newPage = startPages(doc, st);
+  let pages = 1;
+  doc.on('pageAdded', () => { pages += 1; });
   const L = st.margins.left;
   const W = doc.page.width - L - st.margins.right;
   const phrases = usablePhrases(resume);
   const SIZE = 10;
-  const GAP = 1.9;
+  const GAP = 1.9 * scale;
 
   const rich = (text, { x = L, width = W, size = SIZE, boldLabel = false, font = 'regular', color = st.ink, align = 'left', plain = false } = {}) => {
     const use = plain ? [] : phrases;
@@ -252,18 +258,18 @@ async function renderModern(resume) {
     }
   }
   doc.end();
-  return done;
+  return { data: await done, pages };
 }
 
 /* ----------------------------------------------------------------- classic */
 
-async function renderClassic(resume) {
+async function renderClassic(resume, scale = 1) {
   const st = STYLES.classic;
-  const { doc, done } = newPdf(`${resume.name} - Resume`, st);
+  const { doc, done } = newPdf(`${resume.name} - Resume`, st, scale);
   const L = st.margins.left;
   let W = 0;
   const SIZE = 9.4;
-  const GAP = 1.6;
+  const GAP = 1.6 * scale;
   const phrases = usablePhrases(resume);
   const displayName = resume.name.toUpperCase();
 
@@ -405,8 +411,19 @@ async function renderClassic(resume) {
             const m = it.match(/^(.+),\s+([^,]+(?:,\s*[^,]+)?)$/);
             const head = phrases.find((p) => it.startsWith(p)) || (m ? m[1] : it);
             const rest = it.slice(head.length);
+            // pdfkit can't center a line of mixed fonts (the runs overlap), so place it by hand.
             doc.fontSize(SIZE);
-            writeRuns(doc, [{ t: head, font: 'bold', color: st.blue }, { t: rest, font: 'regular', color: st.ink }], L + 10, doc.y, { width: W - 20, lineGap: GAP, align: 'center' });
+            const headW = doc.font('bold').widthOfString(head);
+            const lineW = headW + doc.font('regular').widthOfString(rest);
+            if (lineW <= W - 20) {
+              const ey = doc.y;
+              const ex = L + (W - lineW) / 2;
+              doc.font('bold').fillColor(st.blue).text(head, ex, ey, { lineBreak: false });
+              doc.font('regular').fillColor(st.ink).text(rest, ex + headW, ey, { width: W, lineGap: GAP });
+            } else {
+              doc.font('bold').fillColor(st.blue).text(head, L + 10, doc.y, { width: W - 20, lineGap: GAP, align: 'center' });
+              doc.font('regular').fillColor(st.ink).text(rest.replace(/^[,\s]+/, ''), L + 10, doc.y, { width: W - 20, lineGap: GAP, align: 'center' });
+            }
           } else rich(it, { align: 'center', x: L + 6, width: W - 12, emColor: st.blue });
           doc.moveDown(0.25);
         }
@@ -414,23 +431,40 @@ async function renderClassic(resume) {
     }
   });
   doc.end();
-  return done;
+  return { data: await done, pages: pageNo };
 }
 
 /** Tailored resume PDF (bytes) in the same look as the base resume it came from. */
 export async function renderResumePdf(resume) {
-  return resumeStyle(resume) === 'classic' ? renderClassic(resume) : renderModern(resume);
+  return (await fitResume(resume)).data;
+}
+
+/**
+ * Draw the resume, shrinking type a step at a time when the added keyword lines push it past
+ * the base resume's page count. If even the smallest step is too long, full size is kept.
+ */
+async function fitResume(resume) {
+  const draw = resumeStyle(resume) === 'classic' ? renderClassic : renderModern;
+  const full = { ...(await draw(resume)), scale: 1 };
+  const limit = resume.layout?.pages;
+  if (!limit || full.pages <= limit) return full;
+  for (const scale of [0.98, 0.96, 0.94, 0.92, 0.9]) {
+    const out = await draw(resume, scale);
+    if (out.pages <= limit) return { ...out, scale };
+  }
+  return full;
 }
 
 /** DOCX version with the same structure and the base resume's fonts and colours. */
 export async function renderResumeDocx(resume) {
   const styleName = resumeStyle(resume);
   const st = STYLES[styleName];
+  const { scale } = await fitResume(resume); // same type size as the PDF
   const classic = styleName === 'classic';
   const hex = (c) => (c || '#000000').replace('#', '');
   const align = classic ? AlignmentType.CENTER : AlignmentType.LEFT;
   const phrases = usablePhrases(resume);
-  const T = (text, o = {}) => new TextRun({ text, font: st.docxFont, size: o.size || (classic ? 19 : 20), bold: o.bold, italics: o.italics, color: hex(o.color || st.ink), smallCaps: o.smallCaps, underline: o.underline ? {} : undefined, allCaps: o.allCaps });
+  const T = (text, o = {}) => new TextRun({ text, font: st.docxFont, size: Math.round((o.size || (classic ? 19 : 20)) * scale), bold: o.bold, italics: o.italics, color: hex(o.color || st.ink), smallCaps: o.smallCaps, underline: o.underline ? {} : undefined, allCaps: o.allCaps });
   const richRuns = (text, o = {}) => emphasisRuns(text, phrases).map((r) => T(r.t, { ...o, bold: o.bold || r.em, color: r.em && o.emColor ? o.emColor : o.color }));
   const P = (children, opts = {}) => new Paragraph({ children, spacing: { after: 60 }, ...opts });
   const navyLine = (size = 8) => ({ style: BorderStyle.SINGLE, size, color: hex(st.navy || '#222222'), space: 2 });

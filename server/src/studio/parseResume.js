@@ -330,7 +330,7 @@ export function parseResume(lines) {
 
   return {
     name, headlines, contact, sections,
-    layout: { align: nameLine.x > baseX + 80 ? 'center' : 'left', font: bodyFont(clean) },
+    layout: { align: nameLine.x > baseX + 80 ? 'center' : 'left', font: bodyFont(clean), pages: Math.max(1, ...lines.map((l) => l.page || 1)) },
     emphasis: emphasisPhrases(clean),
   };
 }

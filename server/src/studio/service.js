@@ -42,15 +42,56 @@ async function updateApp(id, patch) {
 
 const MIME = { resume_pdf: 'application/pdf', cover_letter_pdf: 'application/pdf', resume_docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 
-/** Store a generated file in the documents table (one per application and kind). */
-export async function saveDocument(applicationId, kind, fileName, data) {
-  const row = { applicationId, kind, fileName, mimeType: MIME[kind], size: data.length, data };
+/** Store a file in the documents table (one per application and kind). */
+export async function saveDocument(applicationId, kind, fileName, data, mimeType = MIME[kind]) {
+  const row = { applicationId, kind, fileName, mimeType, size: data.length, data };
   await db.insert(documents).values(row)
     .onConflictDoUpdate({ target: [documents.applicationId, documents.kind], set: { ...row, createdAt: nowIso() } });
 }
 
 export function getDocument(applicationId, kind) {
   return one(db.select().from(documents).where(and(eq(documents.applicationId, applicationId), eq(documents.kind, kind))));
+}
+
+const OWN_KIND = { resume: 'own_resume', cover_letter: 'own_cover_letter' };
+const OWN_LABEL = { resume: 'resume', cover_letter: 'cover letter' };
+
+/** File type of an uploaded resume or letter, judged by its content (the name alone can lie). */
+function ownFileType(data, fileName) {
+  if (data.subarray(0, 1024).includes('%PDF-')) return { ext: 'pdf', mimeType: 'application/pdf' };
+  if (data.subarray(0, 4).toString('latin1') === 'PK\x03\x04' && /\.docx$/i.test(fileName)) return { ext: 'docx', mimeType: MIME.resume_docx };
+  return null;
+}
+
+/** Attach your own file to this job's outreach email instead of the app's resume or cover letter. */
+export async function saveOwnAttachment(jobId, part, fileName, data) {
+  if (!OWN_KIND[part]) throw httpError(404, 'Unknown attachment');
+  const type = ownFileType(data, fileName);
+  if (!type) throw httpError(400, 'Only PDF or Word (.docx) files can be attached');
+  await getJob(jobId);
+  const app = await ensureApplication(jobId);
+  await saveDocument(app.id, OWN_KIND[part], fileName, data, type.mimeType);
+  await updateApp(app.id, {});
+  await logActivity({ jobId, applicationId: app.id, type: 'attachment', message: `Attached own ${OWN_LABEL[part]} (${fileName})` });
+}
+
+/** Drop your own file, so the email carries the app's version again. */
+export async function removeOwnAttachment(jobId, part) {
+  if (!OWN_KIND[part]) throw httpError(404, 'Unknown attachment');
+  await getJob(jobId);
+  const app = await ensureApplication(jobId);
+  const gone = await db.delete(documents).where(and(eq(documents.applicationId, app.id), eq(documents.kind, OWN_KIND[part]))).returning({ id: documents.id });
+  if (!gone.length) return;
+  await updateApp(app.id, {});
+  await logActivity({ jobId, applicationId: app.id, type: 'attachment', message: `Removed own ${OWN_LABEL[part]}` });
+}
+
+/** Your own upload as an attachment, named Resume / Cover letter whatever the uploaded file was called. */
+async function ownAttachment(applicationId, part) {
+  const doc = await getDocument(applicationId, OWN_KIND[part]);
+  if (!doc) return null;
+  const ext = doc.mimeType === 'application/pdf' ? 'pdf' : 'docx';
+  return { kind: part, filename: `${part === 'resume' ? 'Resume' : 'Cover letter'}.${ext}`, source: 'own', label: doc.fileName, mimeType: doc.mimeType, content: doc.data, size: doc.size };
 }
 
 /** AI for AI matches, SDE for SDE; for "Both" pick by title, overridable by the user. */
@@ -253,7 +294,8 @@ export async function saveEmail(jobId, { subject, body, recipientEmail, recipien
 }
 
 /**
- * What an outreach email carries, as Resume.pdf and Cover letter.pdf:
+ * What an outreach email carries, as Resume.pdf and Cover letter.pdf (.docx for a Word upload):
+ * - your own upload for this job, for either one, when there is one; otherwise
  * - resume: the resume tailored for this job when there is one, otherwise the uploaded base
  *   resume that matches the job (the same pick the ATS Resume tab starts with);
  * - cover letter: the one written for this job; with `generate`, one is written now when the
@@ -265,8 +307,11 @@ export async function emailAttachments(jobId, { generate = false } = {}) {
   const out = [];
   const pick = app.baseResume || matchFor(job).resume || defaultResumeKind(job);
 
-  const tailored = app.tailoredResumeJson ? await getDocument(app.id, 'resume_pdf') : null;
-  if (tailored) {
+  const ownResume = await ownAttachment(app.id, 'resume');
+  const tailored = !ownResume && app.tailoredResumeJson ? await getDocument(app.id, 'resume_pdf') : null;
+  if (ownResume) {
+    out.push(ownResume);
+  } else if (tailored) {
     out.push({ kind: 'resume', filename: 'Resume.pdf', source: 'tailored', resumeKind: app.baseResume, label: `Tailored ${RESUME_LABEL[app.baseResume] || 'resume'}`, content: tailored.data, size: tailored.size });
   } else {
     const kind = pick;
@@ -274,6 +319,9 @@ export async function emailAttachments(jobId, { generate = false } = {}) {
     if (file) out.push({ kind: 'resume', filename: 'Resume.pdf', source: 'base', resumeKind: kind, label: RESUME_LABEL[kind], content: file.data, size: file.data.length });
     else out.push({ kind: 'resume', filename: 'Resume.pdf', source: 'missing', resumeKind: kind, label: `${RESUME_LABEL[kind]} not uploaded (add it in Settings)` });
   }
+
+  const ownLetter = await ownAttachment(app.id, 'cover_letter');
+  if (ownLetter) return [...out, ownLetter];
 
   let letter = app.coverLetterText ? await getDocument(app.id, 'cover_letter_pdf') : null;
   let generated = false;
@@ -302,7 +350,7 @@ export async function sendEmailForJob(jobId) {
   const files = await emailAttachments(jobId, { generate: true });
   const missing = files.filter((f) => !f.content);
   if (missing.length) throw httpError(400, `Not sent: ${missing.map((f) => f.label).join('; ')}.`);
-  const attachments = files.map((f) => ({ filename: f.filename, content: f.content, contentType: 'application/pdf' }));
+  const attachments = files.map((f) => ({ filename: f.filename, content: f.content, contentType: f.mimeType || 'application/pdf' }));
   await sendMail({ to: rcpt.to, cc: rcpt.cc, bcc: rcpt.bcc, subject: app.emailSubject, text: app.emailBody, attachments });
   const ts = nowIso();
   const updated = await updateApp(app.id, {

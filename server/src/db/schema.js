@@ -161,9 +161,12 @@ export const applications = pgTable('applications', {
   updatedAt: created('updated_at'),
 }, (t) => [uniqueIndex('applications_job_uq').on(t.jobId)]);
 
-export const DOCUMENT_KINDS = ['resume_pdf', 'resume_docx', 'cover_letter_pdf'];
+export const DOCUMENT_KINDS = ['resume_pdf', 'resume_docx', 'cover_letter_pdf', 'own_resume', 'own_cover_letter'];
 
-/** Generated files (tailored resume PDF/DOCX, cover letter PDF), stored in the database. */
+/**
+ * Files of one application, stored in the database: the generated ones (tailored resume PDF/DOCX,
+ * cover letter PDF) and your own uploads (own_*), which outreach emails carry instead.
+ */
 export const documents = pgTable('documents', {
   id: id(),
   applicationId: integer('application_id').notNull().references(() => applications.id, { onDelete: 'cascade' }),

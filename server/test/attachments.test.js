@@ -68,3 +68,29 @@ test('a tailored resume replaces the base resume', { skip }, async () => {
   assert.equal(files[0].source, 'tailored');
   assert.equal(files[0].content.subarray(0, 4).toString(), '%PDF');
 });
+
+test('your own files replace the resume and cover letter until removed', { skip }, async () => {
+  const pdf = await m.renderResumePdf(base);
+  const docx = await m.renderResumeDocx(base);
+  await m.saveOwnAttachment(jobId, 'resume', 'My CV.pdf', pdf);
+  await m.saveOwnAttachment(jobId, 'cover_letter', 'My letter.docx', docx);
+  const files = await m.emailAttachments(jobId, { generate: true });
+  assert.deepEqual(files.map((f) => [f.source, f.filename, f.label]), [['own', 'Resume.pdf', 'My CV.pdf'], ['own', 'Cover letter.docx', 'My letter.docx']]);
+  assert.ok(files[0].content.equals(pdf));
+  assert.ok(files[1].content.equals(docx));
+  assert.match(files[1].mimeType, /wordprocessingml/);
+
+  // Tailoring again must not push the uploaded resume out.
+  await m.tailorForJob(jobId, { kind: 'SDE' });
+  assert.equal((await m.emailAttachments(jobId))[0].source, 'own');
+
+  await m.removeOwnAttachment(jobId, 'resume');
+  await m.removeOwnAttachment(jobId, 'cover_letter');
+  assert.deepEqual((await m.emailAttachments(jobId)).map((f) => f.source), ['tailored', 'saved']);
+});
+
+test('only real PDF and Word files are accepted as own attachments', { skip }, async () => {
+  await assert.rejects(m.saveOwnAttachment(jobId, 'resume', 'cv.pdf', Buffer.from('not a pdf')), /Only PDF or Word/);
+  await assert.rejects(m.saveOwnAttachment(jobId, 'resume', 'archive.zip', Buffer.from('PK\x03\x04zip', 'latin1')), /Only PDF or Word/);
+  await assert.rejects(m.saveOwnAttachment(jobId, 'photo', 'cv.pdf', Buffer.from('%PDF-1.7')), /Unknown attachment/);
+});

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { FileText, Mail, MailX, ScrollText, Download, Copy, Wand2, AlertTriangle, Send, ExternalLink, Check, X, RotateCcw, Paperclip, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { FileText, Mail, MailX, ScrollText, Download, Copy, Wand2, AlertTriangle, Send, ExternalLink, Check, X, RotateCcw, Paperclip, Loader2, Upload } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { hasApplied } from '../lib/constants.js';
 import { lintEmail, EMAIL_MAX_WORDS } from '../lib/emailLint.js';
@@ -257,14 +257,17 @@ function CoverLetterTab({ jobId, state, reload }) {
   );
 }
 
-const SOURCE_TAG = { tailored: 'tailored', base: 'base resume', saved: 'tailored', generated: 'just written', missing: 'missing' };
+const SOURCE_TAG = { tailored: 'tailored', base: 'base resume', saved: 'tailored', generated: 'just written', own: 'my file', missing: 'missing' };
+const PART = { resume: 'resume', cover_letter: 'cover-letter' };
+const PART_LABEL = { resume: 'resume', cover_letter: 'cover letter' };
 const kb = (n) => (n ? `${Math.max(1, Math.round(n / 1024))} KB` : '');
 
 /**
- * The PDFs this email carries: the tailored resume (or the matching base resume when none was
+ * The files this email carries: the tailored resume (or the matching base resume when none was
  * tailored) and a cover letter for this job, written on first open when there is none yet.
+ * Either one can be replaced with your own file, for this job only.
  */
-function Attachments({ jobId, active, version, onWritten }) {
+function Attachments({ jobId, active, version, onWritten, onBusy }) {
   const [files, setFiles] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -280,8 +283,32 @@ function Attachments({ jobId, active, version, onWritten }) {
     return () => { gone = true; };
   }, [jobId, active, version]);
 
+  const [changing, setChanging] = useState('');
+  const picker = useRef(null);
+  const target = useRef(null);
+  const toast = useToast();
+  const change = async (kind, call, done) => {
+    setChanging(kind); onBusy?.(true); setError(null);
+    try {
+      const r = await call();
+      // A missing letter is written again by the refresh that onWritten triggers.
+      setFiles(r.attachments); setStamp(Date.now()); toast(done); onWritten?.();
+    } catch (e) { setError(e); } finally { setChanging(''); onBusy?.(false); }
+  };
+  const pick = (kind) => { target.current = kind; picker.current?.click(); };
+  const onPicked = (e) => {
+    const file = e.target.files?.[0];
+    const kind = target.current;
+    e.target.value = ''; // so the same file can be picked again
+    if (file && kind) change(kind, () => api.uploadAttachment(jobId, PART[kind], file), `Your own ${PART_LABEL[kind]} is attached`);
+  };
+  const restore = (kind) => change(kind, () => api.removeAttachment(jobId, PART[kind]), `Back to the app's ${PART_LABEL[kind]}`);
+
+  // Not a <Field>: its <label> would pass clicks on the text to the first button inside.
   return (
-    <Field label="Attachments">
+    <div className="flex flex-col gap-1.5 text-sm">
+      <span className="text-[13px] text-mut">Attachments <span className="text-[12px]">(replace either one with your own PDF or Word file, for this job only)</span></span>
+      <input ref={picker} type="file" className="hidden" accept=".pdf,.docx,application/pdf" onChange={onPicked} aria-label="Own attachment file" />
       <ErrorNote error={error} />
       {busy && !files && <span className="inline-flex items-center gap-1.5 text-[12.5px] text-mut"><Loader2 className="size-3.5 animate-spin" />Preparing resume and writing the cover letter…</span>}
       {files && (
@@ -291,21 +318,25 @@ function Attachments({ jobId, active, version, onWritten }) {
               <Paperclip className="size-4 text-mut" aria-hidden />
               <div className="min-w-0">
                 <div className="font-medium">{f.filename} <span className="font-normal text-mut">{kb(f.size)}</span></div>
-                <div className="text-[12px] text-mut">{f.label}</div>
+                <div className="max-w-64 truncate text-[12px] text-mut" title={f.label}>{f.label}</div>
               </div>
-              <Pill className={cx('text-[10.5px] tracking-wide uppercase', f.source === 'missing' ? 'border-red-700/40 text-red-700' : f.source === 'base' ? 'border-line text-mut' : 'border-emerald-600/30 text-emerald-700 dark:text-emerald-300')}>{SOURCE_TAG[f.source]}</Pill>
+              <Pill className={cx('text-[10.5px] tracking-wide uppercase', f.source === 'missing' ? 'border-red-700/40 text-red-700' : f.source === 'base' ? 'border-line text-mut' : f.source === 'own' ? 'border-sky-600/40 text-sky-800 dark:text-sky-300' : 'border-emerald-600/30 text-emerald-700 dark:text-emerald-300')}>{SOURCE_TAG[f.source]}</Pill>
               {f.stale && <Pill className="border-amber-500/50 text-[10.5px] text-amber-800 dark:text-amber-300" title="Written before your latest keyword choices. Regenerate it in the Cover Letter tab if you like.">older keywords</Pill>}
               {f.source !== 'missing' && (
                 <>
-                  <a className="text-mut hover:text-ink" href={`${api.attachmentUrl(jobId, f.kind === 'resume' ? 'resume.pdf' : 'cover-letter.pdf')}?t=${stamp}`} target="_blank" rel="noreferrer" title="Preview"><ExternalLink className="size-4" /></a>
+                  {/\.pdf$/.test(f.filename) && <a className="text-mut hover:text-ink" href={`${api.attachmentUrl(jobId, f.kind === 'resume' ? 'resume.pdf' : 'cover-letter.pdf')}?t=${stamp}`} target="_blank" rel="noreferrer" title="Preview"><ExternalLink className="size-4" /></a>}
                   <a className="text-mut hover:text-ink" href={`${api.attachmentUrl(jobId, f.kind === 'resume' ? 'resume.pdf' : 'cover-letter.pdf')}?download=1&t=${stamp}`} download={f.filename} title="Download"><Download className="size-4" /></a>
                 </>
               )}
+              <div className="ml-1 flex items-center gap-1 border-l border-line pl-2">
+                <Button size="sm" variant="ghost" onClick={() => pick(f.kind)} busy={changing === f.kind} disabled={Boolean(changing)} title={`Attach your own ${PART_LABEL[f.kind]} instead`}><Upload className="size-3.5" />{f.source === 'own' ? 'Change file' : 'Use my own'}</Button>
+                {f.source === 'own' && <Button size="sm" variant="ghost" onClick={() => restore(f.kind)} disabled={Boolean(changing)} title={`Remove your file and attach the app's ${PART_LABEL[f.kind]} again`}><RotateCcw className="size-3.5" />Undo</Button>}
+              </div>
             </div>
           ))}
         </div>
       )}
-    </Field>
+    </div>
   );
 }
 
@@ -420,6 +451,7 @@ function EmailTab({ jobId, state, reload, smtp, active }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState(null);
   const [armed, setArmed] = useState(false);
+  const [swapping, setSwapping] = useState(false);
   const toast = useToast();
   const lint = lintEmail(body);
 
@@ -463,15 +495,15 @@ function EmailTab({ jobId, state, reload, smtp, active }) {
           {lint.banned.map((w) => <Pill key={w} className="border-red-700/40 text-red-700">avoid “{w}”</Pill>)}
         </div>
       )}
-      <Attachments jobId={jobId} active={active} version={`${app.updatedAt}`} onWritten={reload} />
+      <Attachments jobId={jobId} active={active} version={`${app.updatedAt}`} onWritten={reload} onBusy={setSwapping} />
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => copy(`Subject: ${subject}\n\n${body}`, toast, 'Subject and body copied')} disabled={!body}><Copy className="size-4" />Copy Subject & Body</Button>
         <a href={gmail} target="_blank" rel="noreferrer" onClick={persist} className={cx('inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-card px-3.5 text-sm font-medium hover:border-ink', (!body || !to) && 'pointer-events-none opacity-50')}><Mail className="size-4" />Open in Gmail</a>
-        {smtp && <Button variant={armed ? 'accent' : 'solid'} onClick={send} busy={busy === 'send'} disabled={!body || !to}><Send className="size-4" />{armed ? 'Click again to send' : 'Send via SMTP'}</Button>}
+        {smtp && <Button variant={armed ? 'accent' : 'solid'} onClick={send} busy={busy === 'send'} disabled={!body || !to || swapping}><Send className="size-4" />{armed ? 'Click again to send' : 'Send via SMTP'}</Button>}
         {!app.emailSent && body && <Button variant="ghost" onClick={markSent}><Check className="size-4" />Mark as sent</Button>}
       </div>
       <p className="text-[12.5px] text-mut">
-        {smtp ? 'Send via SMTP attaches both PDFs above. ' : ''}Open in Gmail can’t attach files from a link: download the two PDFs above and attach them there.
+        {smtp ? 'Send via SMTP attaches both files above. ' : ''}Open in Gmail can’t attach files from a link: download the two files above and attach them there.
         {app.emailSent && app.emailSentAt && <> Sent {new Date(app.emailSentAt).toLocaleString()}.</>}
       </p>
     </div>

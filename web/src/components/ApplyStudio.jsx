@@ -158,7 +158,7 @@ function ResumeTab({ jobId, state, reload }) {
             <div className="mt-4 space-y-2 text-[13px]">
               <div className={ROW}><span className={LABEL}>Matched</span>{kw.matched.length ? kw.matched.map((k) => <Pill key={k} className="border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300">{k}</Pill>) : <span className="text-mut">none</span>}<span className="text-mut">already on the resume</span></div>
               {kw.reworded.length > 0 && <div className={ROW}><span className={LABEL}>Re-worded</span>{kw.reworded.map((k) => <Pill key={k} className="border-acc/40 text-acc">{k}</Pill>)}<span className="text-mut">on the resume under another spelling, now in the job's wording</span></div>}
-              {kw.added.length > 0 && <div className={ROW}><span className={LABEL}>Added</span>{kw.added.map((k) => <Pill key={k} className="border-sky-600/40 bg-sky-600/10 text-sky-800 dark:text-sky-300">{k}</Pill>)}<span className="text-mut">you accepted these; they're on the Key skills line</span></div>}
+              {kw.added.length > 0 && <div className={ROW}><span className={LABEL}>Added</span>{kw.added.map((k) => <Pill key={k} className="border-sky-600/40 bg-sky-600/10 text-sky-800 dark:text-sky-300">{k}</Pill>)}<span className="text-mut">you accepted these; now in Technical Skills and Professional Experience</span></div>}
             </div>
 
             {candidates.length > 0 && (
@@ -172,7 +172,7 @@ function ResumeTab({ jobId, state, reload }) {
                 <div className={ROW}>
                   {candidates.map((k) => <KeywordChoice key={lc(k)} term={k} state={stateOf(k)} onChange={(v) => setChoice((c) => ({ ...c, [lc(k)]: v }))} />)}
                 </div>
-                <p className="mt-2 text-[12.5px] text-mut">Add only skills you really have. Added keywords go on the “Key skills for this role” line and into the next cover letter; your experience bullets are never changed.</p>
+                <p className="mt-2 text-[12.5px] text-mut">Add only skills you really have. Matched, re-worded and added keywords go into Technical Skills and onto a “Technologies” line under the role that used them (your current role when no role mentions them). Added ones also go into the next cover letter. Bullet wording is never changed.</p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="accent" onClick={applyKeywords} busy={busy} disabled={!dirty}><Wand2 className="size-4" />Apply keywords · {projected}%</Button>
                   <Button size="sm" onClick={() => setChoice(Object.fromEntries(candidates.map((k) => [lc(k), stateOf(k) === 'rejected' ? 'rejected' : 'accepted'])))}><Check className="size-4" />Add all undecided</Button>
@@ -197,6 +197,7 @@ function ResumeTab({ jobId, state, reload }) {
               <li>Summary opens with the target role; sentences ordered by relevance.</li>
               <li>"Key skills for this role" line added from skills already on the resume{kw.added.length ? `, plus the ${kw.added.length} keyword${kw.added.length > 1 ? 's' : ''} you added` : ''}.</li>
               <li>Skill groups and experience bullets reordered by keyword relevance. Bullet wording is unchanged.</li>
+              <li>Matched, re-worded and added keywords listed on a "Technologies" line under Professional Experience.</li>
             </ul>
           </section>
 

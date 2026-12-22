@@ -128,7 +128,8 @@ export async function tailorForJob(jobId, { kind, summary, headline, accepted, r
     accepted: Array.isArray(accepted) ? accepted.map(String) : app.atsAccepted || [],
     rejected: Array.isArray(rejected) ? rejected.map(String) : app.atsRejected || [],
   };
-  const result = await tailorResume(base, job, decisions);
+  const other = await getResume(useKind === 'AI' ? 'SDE' : 'AI');
+  const result = await tailorResume(base, job, decisions, { otherBase: other ? parseResume(other.parsed.lines) : null });
   const kw = result.ats.keywords;
   const resume = result.resume;
   if (summary) {

@@ -21,6 +21,8 @@ SELECT j.id, j.company_id AS "companyId", c.name AS company, c.careers_url AS "c
        a.ats_before AS "atsBefore", a.ats_after AS "atsAfter", a.base_resume AS "baseResume",
        EXISTS (SELECT 1 FROM documents d WHERE d.application_id = a.id AND d.kind = 'resume_pdf') AS "hasResume",
        EXISTS (SELECT 1 FROM documents d WHERE d.application_id = a.id AND d.kind = 'cover_letter_pdf') AS "hasCoverLetter",
+       (SELECT d.file_name FROM documents d WHERE d.application_id = a.id AND d.kind = 'own_resume') AS "ownResume",
+       (SELECT d.file_name FROM documents d WHERE d.application_id = a.id AND d.kind = 'own_cover_letter') AS "ownCoverLetter",
        a.notes AS notes, a.updated_at AS "applicationUpdatedAt", a.recipient_email AS "recipientEmail",
        c.phone AS "companyPhone", c.category AS "companyCategory",
        c.address AS "companyAddress", j.job_description_raw AS "jobDescriptionRaw",

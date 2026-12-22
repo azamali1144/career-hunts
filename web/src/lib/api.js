@@ -47,6 +47,13 @@ export const api = {
   sendEmail: (id) => request('POST', `/api/studio/${id}/email/send`),
   attachments: (id) => request('GET', `/api/studio/${id}/attachments`),
   prepareAttachments: (id) => request('POST', `/api/studio/${id}/attachments`),
+  // part: resume | cover-letter
+  uploadAttachment: (id, part, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request('POST', `/api/studio/${id}/attachments/${part}/own`, fd);
+  },
+  removeAttachment: (id, part) => request('DELETE', `/api/studio/${id}/attachments/${part}/own`),
   attachmentUrl: (id, name) => `/api/studio/${id}/attachments/${name}`,
   fileUrl: (id, name) => `/api/studio/${id}/files/${name}`,
 

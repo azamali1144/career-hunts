@@ -1,6 +1,7 @@
 import { Router } from 'express';
+import multer from 'multer';
 import {
-  studioState, tailorForJob, coverLetterForJob, saveCoverLetter, emailForJob, saveEmail, sendEmailForJob, ensureApplication, getDocument, emailAttachments, describeAttachments,
+  studioState, tailorForJob, coverLetterForJob, saveCoverLetter, emailForJob, saveEmail, sendEmailForJob, ensureApplication, getDocument, emailAttachments, describeAttachments, saveOwnAttachment, removeOwnAttachment,
 } from '../studio/service.js';
 import { toInt, httpError } from './util.js';
 
@@ -35,11 +36,33 @@ studioRouter.post('/:jobId/email/send', async (req, res) => res.json(await sendE
 /** The files an outreach email carries. POST also writes the cover letter when the job has none yet. */
 studioRouter.get('/:jobId/attachments', async (req, res) => res.json({ attachments: describeAttachments(await emailAttachments(jobId(req))) }));
 studioRouter.post('/:jobId/attachments', async (req, res) => res.json({ attachments: describeAttachments(await emailAttachments(jobId(req), { generate: true })) }));
+
+const MAX_MB = 10;
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_MB * 1024 * 1024 } }).single('file');
+const uploadOne = (req, res, next) => upload(req, res, (err) => {
+  if (err instanceof multer.MulterError) return next(httpError(400, err.code === 'LIMIT_FILE_SIZE' ? `The file is larger than ${MAX_MB} MB` : err.message));
+  return next(err);
+});
+
+/** Your own resume or cover letter for this job, attached instead of the app's. DELETE goes back to the app's. */
+const PARTS = { resume: 'resume', 'cover-letter': 'cover_letter' };
+studioRouter.post('/:jobId/attachments/:part/own', uploadOne, async (req, res) => {
+  if (!req.file) throw httpError(400, 'Attach a PDF or Word file as "file"');
+  // Multipart file names arrive as latin1; read them as the UTF-8 they are.
+  const name = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+  await saveOwnAttachment(jobId(req), PARTS[req.params.part], name, req.file.buffer);
+  res.json({ attachments: describeAttachments(await emailAttachments(jobId(req))) });
+});
+studioRouter.delete('/:jobId/attachments/:part/own', async (req, res) => {
+  await removeOwnAttachment(jobId(req), PARTS[req.params.part]);
+  res.json({ attachments: describeAttachments(await emailAttachments(jobId(req))) });
+});
+
 studioRouter.get('/:jobId/attachments/:name', async (req, res) => {
   const kind = { 'resume.pdf': 'resume', 'cover-letter.pdf': 'cover_letter' }[req.params.name];
   const file = kind && (await emailAttachments(jobId(req))).find((f) => f.kind === kind);
   if (!file?.content) throw httpError(404, 'Not available yet');
-  res.set({ 'content-type': 'application/pdf', 'content-length': String(file.content.length), 'cache-control': 'no-store', 'content-disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="${file.filename}"` });
+  res.set({ 'content-type': file.mimeType || 'application/pdf', 'content-length': String(file.content.length), 'cache-control': 'no-store', 'content-disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="${file.filename}"` });
   res.end(file.content);
 });
 
